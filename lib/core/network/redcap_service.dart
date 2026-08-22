@@ -1,0 +1,544 @@
+// lib/core/network/redcap_service.dart
+
+import 'dart:convert';
+import 'dart:io';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import '../database/database_helper.dart';
+import '../../features/onboarding/models/participant_config.dart';
+
+class RedCapService {
+  static const String redcapUrl = String.fromEnvironment(
+    'REDCAP_URL',
+    defaultValue: 'https://redcap.ugr.es/api/',
+  );
+  static const String apiToken = String.fromEnvironment(
+    'REDCAP_TOKEN',
+    defaultValue: '',
+  );
+
+  // Nombres de eventos en REDCap
+  static const String onboardingEventName = 'da_0__visita_inici_arm_1';
+  static const String syncEventName = 'da_8__visita_final_arm_1';
+
+  /// Formatea fechas a 'YYYY-MM-DD HH:MM:SS' para validación datetime_ymd de REDCap
+  static String _formatDateTimeForRedCap(String? isoString) {
+    if (isoString == null || isoString.isEmpty) return '';
+    try {
+      final dt = DateTime.parse(isoString);
+      final y = dt.year.toString().padLeft(4, '0');
+      final m = dt.month.toString().padLeft(2, '0');
+      final d = dt.day.toString().padLeft(2, '0');
+      final h = dt.hour.toString().padLeft(2, '0');
+      final min = dt.minute.toString().padLeft(2, '0');
+      final s = dt.second.toString().padLeft(2, '0');
+      return '$y-$m-$d $h:$min:$s';
+    } catch (_) {
+      return isoString.replaceAll('T', ' ').split('.').first;
+    }
+  }
+
+  /// 1. ONBOARDING: Descarga la configuración inicial desde el evento del Día 0
+  static Future<ParticipantConfig?> fetchParticipantConfig(String recordId) async {
+    try {
+      final response = await http.post(
+        Uri.parse(redcapUrl),
+        body: {
+          'token': apiToken,
+          'content': 'record',
+          'format': 'json',
+          'type': 'flat',
+          'records[0]': recordId,
+          'events[0]': onboardingEventName,
+          'returnFormat': 'json',
+        },
+      );
+
+      debugPrint('REDCap Onboarding Status [${response.statusCode}]');
+
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        if (data.isNotEmpty) {
+          final mainRecord = data.firstWhere(
+            (item) =>
+                item['redcap_repeat_instrument'] == null ||
+                item['redcap_repeat_instrument'].toString().isEmpty,
+            orElse: () => data.first,
+          );
+
+          final config = ParticipantConfig.fromRedcapJson(mainRecord);
+          try {
+            await DatabaseHelper.instance.saveParticipantConfig(config.toDatabaseMap());
+          } catch (dbError) {
+            debugPrint('Aviso en SQLite local: $dbError');
+          }
+          return config;
+        }
+      }
+    } catch (e) {
+      debugPrint('Excepción en fetchParticipantConfig: $e');
+    }
+    return null;
+  }
+
+  /// Obtiene el siguiente número de instancia disponible para el participante en el Día 8
+  static Future<int> _getNextInstanceNumber(String participantId) async {
+    try {
+      final response = await http.post(
+        Uri.parse(redcapUrl),
+        body: {
+          'token': apiToken,
+          'content': 'record',
+          'format': 'json',
+          'type': 'flat',
+          'records[0]': participantId,
+          'events[0]': syncEventName,
+          'fields[0]': 'record_id',
+          'fields[1]': 'entry_type', // Clave del formulario
+          'returnFormat': 'json',
+        },
+      );
+
+      debugPrint('Consulta instancias REDCap [${response.statusCode}]: ${response.body}');
+
+      if (response.statusCode == 200) {
+        final List<dynamic> data = jsonDecode(response.body);
+        int maxInstance = 0;
+        int nonEmptyRowCount = 0;
+
+        for (var item in data) {
+          // 1. Detección directa por clave 'redcap_repeat_instance'
+          final inst = item['redcap_repeat_instance'];
+          if (inst != null && inst.toString().isNotEmpty) {
+            final int? numInst = int.tryParse(inst.toString());
+            if (numInst != null && numInst > maxInstance) {
+              maxInstance = numInst;
+            }
+          }
+
+          // 2. Conteo de filas con datos reales en el instrumento
+          if (item['entry_type'] != null && item['entry_type'].toString().isNotEmpty) {
+            nonEmptyRowCount++;
+          }
+        }
+
+        // Si REDCap omitió la clave pero hay filas con datos, el número de instancias es al menos el conteo de filas
+        if (maxInstance == 0 && nonEmptyRowCount > 0) {
+          maxInstance = nonEmptyRowCount;
+        }
+
+        final next = maxInstance + 1;
+        debugPrint('Próxima instancia calculada: $next (Máxima existente: $maxInstance)');
+        return next;
+      }
+    } catch (e) {
+      debugPrint('Error al consultar última instancia: $e');
+    }
+    return 1;
+  }
+
+  /// 2. SINCRONIZACIÓN: Envía todos los registros SQLite locales pendientes al formulario 'healthy_tracker' del Día 8
+  static Future<Map<String, int>> syncAllData(String participantId) async {
+    int syncedNonWear = 0;
+    int syncedGeneric = 0;
+    int syncedSleeping = 0;
+    int syncedEating = 0;
+
+    final db = await DatabaseHelper.instance.database;
+
+    // Buscamos todos los registros pendientes de sincronizar (is_synced = 0)
+    final nonWearLogs = await db.query(
+      'non_wear_logs',
+      where: 'is_synced = 0',
+    );
+    final activityLogs = await db.query(
+      'generic_activity_logs',
+      where: 'is_synced = 0',
+    );
+    final sleepingLogs = await db.query(
+      'sleeping_logs',
+      where: 'is_synced = 0',
+    );
+    final eatingLogs = await db.query(
+      'eating_logs',
+      where: 'is_synced = 0',
+    );
+
+    debugPrint('=== INICIO SINCRONIZACIÓN REDCap ===');
+    debugPrint('Participante destino: $participantId');
+    debugPrint('Pendientes locales -> NonWear: ${nonWearLogs.length} | Generic: ${activityLogs.length} | Sleep: ${sleepingLogs.length} | Eating: ${eatingLogs.length}');
+
+    final totalLogs =
+        nonWearLogs.length + activityLogs.length + sleepingLogs.length + eatingLogs.length;
+    if (totalLogs == 0) {
+      debugPrint('No hay registros locales pendientes de sincronizar.');
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0};
+    }
+
+    int currentInstance = await _getNextInstanceNumber(participantId);
+    final List<Map<String, dynamic>> payload = [];
+
+    final Map<int, int> eatingIdToInstanceMap = {};
+    final Map<int, int> genericIdToInstanceMap = {};
+
+    // 1. Mapeo Non-Wear
+    for (var log in nonWearLogs) {
+      final rawIntensity = log['intensity_likert'];
+      final int intensityVal = rawIntensity is int
+          ? rawIntensity
+          : (int.tryParse(rawIntensity?.toString() ?? '0') ?? 0);
+
+      payload.add({
+        "record_id": participantId,
+        "redcap_event_name": syncEventName,
+        "redcap_repeat_instrument": "healthy_tracker",
+        "redcap_repeat_instance": currentInstance++,
+        "entry_type": "1",
+        "non_wear_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
+        "non_wear_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+        "non_wear_devices": log['devices']?.toString() ?? '',
+        "non_wear_act_type": _mapNonWearActivityType(log['activity_type']?.toString() ?? ''),
+        "non_wear_act_notes": log['other_activity_desc']?.toString() ?? '',
+        "non_wear_intensity": intensityVal.toString(),
+        "non_wear_reason": _mapNonWearReason(log['removal_reason']?.toString() ?? ''),
+        "non_wear_notes": log['notes']?.toString() ?? '',
+        "healthy_tracker_complete": "2",
+      });
+    }
+
+    // 2. Mapeo Generic Activity
+    for (var log in activityLogs) {
+      final String fullCode = log['activity_code']?.toString() ?? '';
+      final rawIntensity = log['intensity_likert'];
+      final int intensityVal = rawIntensity is int
+          ? rawIntensity
+          : (int.tryParse(rawIntensity?.toString() ?? '0') ?? 0);
+
+      final int thisGenericInstance = currentInstance++;
+      final int localId = log['id'] as int;
+      genericIdToInstanceMap[localId] = thisGenericInstance;
+
+      payload.add({
+        "record_id": participantId,
+        "redcap_event_name": syncEventName,
+        "redcap_repeat_instrument": "healthy_tracker",
+        "redcap_repeat_instance": thisGenericInstance,
+        "entry_type": "2",
+        "act_assigned_slot": _mapActivitySlot(fullCode),
+        "act_code": fullCode,
+        "act_description": log['activity_description']?.toString() ?? '',
+        "act_mets": log['mets']?.toString() ?? '',
+        "act_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
+        "act_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+        "act_rpe": intensityVal.toString(),
+        "act_notes": log['notes']?.toString() ?? '',
+        "healthy_tracker_complete": "2",
+      });
+    }
+
+    // 3. Mapeo Sleeping
+    for (var log in sleepingLogs) {
+      payload.add({
+        "record_id": participantId,
+        "redcap_event_name": syncEventName,
+        "redcap_repeat_instrument": "healthy_tracker",
+        "redcap_repeat_instance": currentInstance++,
+        "entry_type": "3",
+        "sleep_type": log['sleep_type']?.toString().contains('Siesta') == true ? "2" : "1",
+        "sleep_onset": _formatDateTimeForRedCap(log['start_time']?.toString()),
+        "sleep_wake": _formatDateTimeForRedCap(log['end_time']?.toString()),
+        "sleep_quality": (log['quality_rating'] ?? "3").toString(),
+        "sleep_interruptions": (log['awakenings'] ?? 0).toString(),
+        "healthy_tracker_complete": "2",
+      });
+    }
+
+    // 4. Mapeo Eating
+    for (var log in eatingLogs) {
+      double totalKcal = 0.0;
+      bool usedScale = true;
+
+      try {
+        final List<dynamic> foods = jsonDecode(log['foods_json']?.toString() ?? '[]');
+        for (var f in foods) {
+          totalKcal += (f['energy_kcal'] as num?)?.toDouble() ?? 0.0;
+          if (f['is_weighed_scale'] == false) {
+            usedScale = false;
+          }
+        }
+      } catch (_) {}
+
+      final int thisEatingInstance = currentInstance++;
+      final int localId = log['id'] as int;
+      eatingIdToInstanceMap[localId] = thisEatingInstance;
+
+      payload.add({
+        "record_id": participantId,
+        "redcap_event_name": syncEventName,
+        "redcap_repeat_instrument": "healthy_tracker",
+        "redcap_repeat_instance": thisEatingInstance,
+        "entry_type": "4",
+        "meal_replicated": log['replicated_meal']?.toString() ?? '',
+        "meal_type": _mapMealType(log['replicated_meal']?.toString() ?? ''),
+        "meal_time": _formatDateTimeForRedCap(log['start_time']?.toString()),
+        "meal_time_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+        "meal_scale_used": usedScale ? "1" : "2",
+        "meal_total_kcal": totalKcal.roundToDouble().toString(),
+        "meal_description": log['notes']?.toString() ?? '',
+        "meal_json_data": log['foods_json']?.toString() ?? '',
+        "healthy_tracker_complete": "2",
+      });
+    }
+
+    if (payload.isNotEmpty) {
+      try {
+        debugPrint('Enviando ${payload.length} registros tabulares a REDCap...');
+        final response = await http.post(
+          Uri.parse(redcapUrl),
+          body: {
+            'token': apiToken,
+            'content': 'record',
+            'format': 'json',
+            'type': 'flat',
+            'overwriteBehavior': 'normal',
+            'forceAutoNumber': 'false',
+            'data': jsonEncode(payload),
+            'returnContent': 'count',
+            'returnFormat': 'json',
+          },
+        ).timeout(const Duration(seconds: 45));
+
+        debugPrint('REDCap Sync Tabular Status [${response.statusCode}]: ${response.body}');
+
+        if (response.statusCode == 200) {
+          final resData = jsonDecode(response.body);
+          if (resData['count'] != null && (resData['count'] as num) > 0) {
+            // 1. Confirmar Non-Wear
+            if (nonWearLogs.isNotEmpty) {
+              await db.update('non_wear_logs', {'is_synced': 1});
+              syncedNonWear = nonWearLogs.length;
+            }
+
+            // 2. Subir vídeos y confirmar Generic Activity
+            if (activityLogs.isNotEmpty) {
+              for (var log in activityLogs) {
+                final localId = log['id'] as int;
+                final String? videoPath = log['video_path'] as String?;
+                final int? targetInstance = genericIdToInstanceMap[localId];
+
+                debugPrint('Revisando vídeo de actividad #$localId -> Ruta: "$videoPath", Instancia: $targetInstance');
+
+                if (videoPath != null && videoPath.trim().isNotEmpty && targetInstance != null) {
+                  final file = File(videoPath.trim());
+                  if (await file.exists()) {
+                    final uploaded = await _uploadVideoToRedCap(
+                      recordId: participantId,
+                      instanceNumber: targetInstance,
+                      videoFile: file,
+                    );
+                    debugPrint('Resultado subida vídeo #$localId: $uploaded');
+                  } else {
+                    debugPrint('El archivo de vídeo no existe en el almacenamiento: ${file.path}');
+                  }
+                }
+              }
+              await db.update('generic_activity_logs', {'is_synced': 1});
+              syncedGeneric = activityLogs.length;
+            }
+
+            // 3. Confirmar Sleeping
+            if (sleepingLogs.isNotEmpty) {
+              await db.update('sleeping_logs', {'is_synced': 1});
+              syncedSleeping = sleepingLogs.length;
+            }
+
+            // 4. Subir fotos y confirmar Eating
+            if (eatingLogs.isNotEmpty) {
+              for (var log in eatingLogs) {
+                final localId = log['id'] as int;
+                final String? imgPath = log['image_path'] as String?;
+                final int? targetInstance = eatingIdToInstanceMap[localId];
+
+                if (imgPath != null && imgPath.trim().isNotEmpty && targetInstance != null) {
+                  final file = File(imgPath.trim());
+                  if (await file.exists()) {
+                    await _uploadImageToRedCap(
+                      recordId: participantId,
+                      instanceNumber: targetInstance,
+                      imageFile: file,
+                    );
+                  }
+                }
+              }
+              await db.update('eating_logs', {'is_synced': 1});
+              syncedEating = eatingLogs.length;
+            }
+          }
+        } else {
+          debugPrint('Error en la respuesta de REDCap: ${response.statusCode} - ${response.body}');
+        }
+      } catch (e, stack) {
+        debugPrint('Excepción crítica durante la sincronización: $e');
+        debugPrint('Stacktrace: $stack');
+      }
+    }
+
+    debugPrint('=== FIN SINCRONIZACIÓN: Total sincronizados = NonWear: $syncedNonWear, Generic: $syncedGeneric, Sleep: $syncedSleeping, Eating: $syncedEating ===');
+
+    return {
+      'non_wear': syncedNonWear,
+      'generic': syncedGeneric,
+      'sleeping': syncedSleeping,
+      'eating': syncedEating,
+    };
+  }
+
+  /// Subida de videos a REDCap (campo act_video)
+  static Future<bool> _uploadVideoToRedCap({
+    required String recordId,
+    required int instanceNumber,
+    required File videoFile,
+  }) async {
+    try {
+      final fileExists = await videoFile.exists();
+      final fileSize = fileExists ? await videoFile.length() : 0;
+      debugPrint('--> Iniciando subida de vídeo a REDCap:');
+      debugPrint('    Registro: $recordId | Instancia: $instanceNumber');
+      debugPrint('    Ruta local: ${videoFile.path}');
+      debugPrint('    Tamaño: ${(fileSize / (1024 * 1024)).toStringAsFixed(2)} MB');
+
+      if (!fileExists || fileSize == 0) {
+        debugPrint('    [ERROR] El archivo de vídeo no existe o está vacío.');
+        return false;
+      }
+
+      var request = http.MultipartRequest('POST', Uri.parse(redcapUrl));
+      request.fields['token'] = apiToken;
+      request.fields['content'] = 'file';
+      request.fields['action'] = 'import';
+      request.fields['record'] = recordId;
+      request.fields['event'] = syncEventName;
+      request.fields['field'] = 'act_video';
+      request.fields['repeat_instance'] = instanceNumber.toString();
+
+      final extension = videoFile.path.split('.').last.toLowerCase();
+      final safeFilename = 'activity_${recordId}_inst$instanceNumber.$extension';
+
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          videoFile.path,
+          filename: safeFilename,
+        ),
+      );
+
+      debugPrint('    Enviando petición MultipartRequest...');
+      var streamedResponse = await request.send().timeout(const Duration(minutes: 5));
+      var response = await http.Response.fromStream(streamedResponse);
+
+      debugPrint('    Respuesta REDCap [${response.statusCode}]: ${response.body}');
+
+      if (response.statusCode == 200) {
+        debugPrint('    [ÉXITO] Vídeo subido correctamente a la instancia $instanceNumber.');
+        return true;
+      } else {
+        debugPrint('    [FALLO] REDCap rechazó el archivo: ${response.body}');
+        return false;
+      }
+    } catch (e, stack) {
+      debugPrint('    [EXCEPCIÓN] Error crítico al subir vídeo: $e');
+      debugPrint('    Stacktrace: $stack');
+      return false;
+    }
+  }
+
+  static Future<bool> _uploadImageToRedCap({
+    required String recordId,
+    required int instanceNumber,
+    required File imageFile,
+  }) async {
+    try {
+      var request = http.MultipartRequest('POST', Uri.parse(redcapUrl));
+      request.fields['token'] = apiToken;
+      request.fields['content'] = 'file';
+      request.fields['action'] = 'import';
+      request.fields['record'] = recordId;
+      request.fields['event'] = syncEventName;
+      request.fields['field'] = 'meal_photo';
+      request.fields['repeat_instance'] = instanceNumber.toString();
+
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'file',
+          imageFile.path,
+          filename: 'meal_${recordId}_inst$instanceNumber.jpg',
+        ),
+      );
+
+      debugPrint('Enviando imagen a REDCap (Instancia #$instanceNumber, archivo: ${imageFile.path})...');
+      var streamedResponse = await request.send();
+      var response = await http.Response.fromStream(streamedResponse);
+
+      debugPrint('REDCap Upload Photo (Instancia $instanceNumber) Status [${response.statusCode}]: ${response.body}');
+      return response.statusCode == 200;
+    } catch (e) {
+      debugPrint('Excepción al subir imagen: $e');
+      return false;
+    }
+  }
+
+  static String _mapNonWearActivityType(String type) {
+    switch (type.trim()) {
+      case 'Sentado / Tumbado':
+        return '1';
+      case 'Caminar':
+        return '2';
+      case 'Correr':
+        return '3';
+      case 'Deporte':
+        return '4';
+      case 'Otros':
+      default:
+        return '5';
+    }
+  }
+
+  static String _mapNonWearReason(String reason) {
+    switch (reason.trim()) {
+      case 'Obligado por la actividad':
+        return '1';
+      case 'Molestia':
+        return '2';
+      case 'Olvido al volver a colocarlo':
+        return '3';
+      case 'Otro motivo':
+      default:
+        return '4';
+    }
+  }
+
+  static String _mapActivitySlot(String code) {
+    final clean = code.trim();
+    // Si viene directamente como un número de slot entre 1 y 10
+    final intVal = int.tryParse(clean);
+    if (intVal != null && intVal >= 1 && intVal <= 10) {
+      return intVal.toString();
+    }
+    // Si es un código del compendio (ej. "05090", "12020", etc.), asignar la categoría 99 (Actividad libre / No catalogada en slot)
+    return '99';
+  }
+
+  static String _mapMealType(String meal) {
+    final lower = meal.toLowerCase();
+    if (lower.contains('desayuno')) return '1';
+    if (lower.contains('media')) return '2';
+    if (lower.contains('almuerzo')) return '3';
+    if (lower.contains('merienda')) return '4';
+    if (lower.contains('cena')) return '5';
+    if (lower.contains('pre-entreno')) return '6';
+    if (lower.contains('intra-entreno')) return '7';
+    if (lower.contains('post-entreno')) return '8';
+    if (lower.contains('picoteo')) return '9';
+    return '1';
+  }
+}

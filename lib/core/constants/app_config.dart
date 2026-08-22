@@ -1,0 +1,158 @@
+import 'dart:convert';
+
+/// Configuración del estudio cargada para un participante desde REDCap
+class AppStudyConfig {
+  final String participantId;
+  final String? proyectoMadre;
+  final String? idProyectoMadre;
+  final bool enableNonWear;
+  final bool enableGenericActivity;
+  final bool enableEating;
+  final bool enableSleeping;
+  final List<String> nonWearDevices;
+  final List<String> assignedActivities;
+  final List<String> prefilledMeals;
+
+  AppStudyConfig({
+    required this.participantId,
+    this.proyectoMadre,
+    this.idProyectoMadre,
+    required this.enableNonWear,
+    required this.enableGenericActivity,
+    required this.enableEating,
+    required this.enableSleeping,
+    required this.nonWearDevices,
+    required this.assignedActivities,
+    required this.prefilledMeals,
+  });
+
+  factory AppStudyConfig.fromRedCapJson(Map<String, dynamic> json) {
+    // Convierte valores numéricos (1/0) o strings ("1"/"0") a booleano de Dart
+    bool parseBool(dynamic value) {
+      if (value == null) return false;
+      if (value is bool) return value;
+      if (value is num) return value == 1;
+      if (value is String) return value == '1' || value.toLowerCase() == 'true';
+      return false;
+    }
+
+    // 1. Dispositivos para el módulo Non-Wear
+    List<String> devices = [];
+    if (json['assigned_devices_json'] != null && json['assigned_devices_json'].toString().isNotEmpty) {
+      devices = json['assigned_devices_json']
+          .toString()
+          .split('|')
+          .map((e) => e.trim())
+          .where((e) => e.isNotEmpty)
+          .toList();
+    } else {
+      for (int i = 1; i <= 4; i++) {
+        final key = 'device_$i';
+        if (json[key] != null && json[key].toString().trim().isNotEmpty) {
+          devices.add(json[key].toString().trim());
+        }
+      }
+    }
+
+    // 2. Actividades asignadas (activity_1 a activity_10)
+    List<String> activities = [];
+    for (int i = 1; i <= 10; i++) {
+      final key = 'activity_$i';
+      if (json[key] != null && json[key].toString().trim().isNotEmpty) {
+        final rawCode = json[key].toString().trim();
+        // Asegurar formato de 5 dígitos agregando ceros a la izquierda (ej. "7011" -> "07011")
+        final formattedCode = rawCode.padLeft(5, '0');
+        activities.add(formattedCode);
+      }
+    }
+
+    // 3. Comidas preconfiguradas (meal_1 a meal_10 o prefilled_meals_json)
+    List<String> meals = [];
+    if (json['prefilled_meals_json'] != null && json['prefilled_meals_json'].toString().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(json['prefilled_meals_json']);
+        if (decoded is List) {
+          meals = decoded.map((e) => e.toString()).toList();
+        }
+      } catch (_) {}
+    } 
+    
+    // Si no venía en formato JSON agrupado, buscamos meal_1, meal_2...
+    if (meals.isEmpty) {
+      for (int i = 1; i <= 10; i++) {
+        final key = 'meal_$i';
+        if (json[key] != null && json[key].toString().trim().isNotEmpty) {
+          meals.add(json[key].toString().trim());
+        }
+      }
+    }
+
+    return AppStudyConfig(
+      participantId: json['record_id']?.toString() ?? 'DESCONOCIDO',
+      proyectoMadre: json['proyecto_madre']?.toString(),
+      idProyectoMadre: json['id_proyecto_madre']?.toString(),
+      enableNonWear: parseBool(json['enable_non_wear']),
+      enableGenericActivity: parseBool(json['enable_generic']),
+      enableEating: parseBool(json['enable_eating']),
+      enableSleeping: parseBool(json['enable_sleeping']),
+      nonWearDevices: devices,
+      assignedActivities: activities,
+      prefilledMeals: meals,
+    );
+  }
+
+  /// Configuración por defecto de prueba (utilizada como fallback en caso de error o sin conexión)
+  factory AppStudyConfig.defaultConfig(String participantId) {
+    return AppStudyConfig(
+      participantId: participantId,
+      proyectoMadre: 'DEFAULT',
+      idProyectoMadre: 'DEF000',
+      enableEating: true,
+      enableSleeping: true,
+      enableNonWear: true,
+      enableGenericActivity: true,
+      nonWearDevices: const ['Muñeca', 'Muslo', 'Brazo'],
+      assignedActivities: const ['7011', '9040', '11770', '5070', '17200'],
+      prefilledMeals: const [
+        'Tostada integral con aceite',
+        'Plato de legumbres con verduras',
+        'Yogur natural con frutos secos',
+      ],
+    );
+  }
+
+  // --- MÉTODOS DE SERIALIZACIÓN LOCAL ---
+
+  Map<String, dynamic> toMap() {
+    return {
+      'participantId': participantId,
+      'proyectoMadre': proyectoMadre,
+      'idProyectoMadre': idProyectoMadre,
+      'enableNonWear': enableNonWear,
+      'enableGenericActivity': enableGenericActivity,
+      'enableEating': enableEating,
+      'enableSleeping': enableSleeping,
+      'nonWearDevices': nonWearDevices,
+      'assignedActivities': assignedActivities,
+      'prefilledMeals': prefilledMeals,
+    };
+  }
+
+  factory AppStudyConfig.fromMap(Map<String, dynamic> map) {
+    return AppStudyConfig(
+      participantId: map['participantId']?.toString() ?? '',
+      proyectoMadre: map['proyectoMadre']?.toString(),
+      idProyectoMadre: map['idProyectoMadre']?.toString(),
+      enableNonWear: map['enableNonWear'] == true,
+      enableGenericActivity: map['enableGenericActivity'] == true,
+      enableEating: map['enableEating'] == true,
+      enableSleeping: map['enableSleeping'] == true,
+      nonWearDevices: List<String>.from(map['nonWearDevices'] ?? []),
+      assignedActivities: List<String>.from(map['assignedActivities'] ?? []),
+      prefilledMeals: List<String>.from(map['prefilledMeals'] ?? []),
+    );
+  }
+
+  String toJson() => jsonEncode(toMap());
+  factory AppStudyConfig.fromJson(String source) => AppStudyConfig.fromMap(jsonDecode(source));
+}

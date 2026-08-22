@@ -1,0 +1,295 @@
+// lib/core/database/database_helper.dart
+
+import 'dart:io';
+import 'package:flutter/services.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart';
+import 'package:flutter/foundation.dart';
+
+class DatabaseHelper {
+  static final DatabaseHelper instance = DatabaseHelper._init();
+  static Database? _database;
+
+  DatabaseHelper._init();
+
+  Future<Database> get database async {
+    if (_database != null) return _database!;
+    _database = await _initDB('healthy_tracker.db');
+    return _database!;
+  }
+
+  Future<Database> _initDB(String filePath) async {
+    final dbPath = await getDatabasesPath();
+    final path = join(dbPath, filePath);
+
+    // Si la BD no existe aún en el teléfono, la copiamos desde assets (BEDCA + Compendios)
+    final exists = await databaseExists(path);
+
+    if (!exists) {
+      try {
+        await Directory(dirname(path)).create(recursive: true);
+      } catch (_) {}
+
+      // Copiar BD precargada desde assets
+      ByteData data = await rootBundle.load(join('assets', 'database', 'healthy_tracker.db'));
+      List<int> bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+      await File(path).writeAsBytes(bytes, flush: true);
+    }
+
+    final db = await openDatabase(path, version: 1);
+
+    // Crear las tablas de la app y registros del participante en caso de que no existan
+    await _createAppTables(db);
+
+    return db;
+  }
+
+  Future<void> _createAppTables(Database db) async {
+    // 1. Tabla Configuración del Participante (Onboarding REDCap)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS participant_config (
+        participant_id TEXT PRIMARY KEY,
+        proyecto_madre TEXT,
+        id_proyecto_madre TEXT,
+        enable_eating INTEGER NOT NULL DEFAULT 1,
+        enable_sleeping INTEGER NOT NULL DEFAULT 1,
+        enable_non_wear INTEGER NOT NULL DEFAULT 1,
+        enable_generic INTEGER NOT NULL DEFAULT 1,
+        assigned_activities_json TEXT,
+        assigned_devices TEXT,
+        prefilled_meals_json TEXT
+      )
+    ''');
+
+    // 2. Tabla Compendio de Actividades
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS activities (
+        code TEXT PRIMARY KEY,
+        category TEXT NOT NULL,
+        description TEXT NOT NULL,
+        mets REAL NOT NULL,
+        form_type TEXT NOT NULL,
+        compendium_type TEXT NOT NULL
+      )
+    ''');
+
+    // 3. Tabla Non-Wear Logs
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS non_wear_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        devices TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        activity_category TEXT,
+        activity_type TEXT NOT NULL,
+        other_activity_desc TEXT,
+        intensity_likert INTEGER NOT NULL DEFAULT 0,
+        removal_reason TEXT NOT NULL,
+        notes TEXT,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    // 4. Tabla Generic Activity Logs
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS generic_activity_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        activity_code TEXT NOT NULL,
+        activity_description TEXT NOT NULL,
+        mets REAL NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        intensity_likert INTEGER NOT NULL,
+        notes TEXT,
+        video_path TEXT,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    // 5. Tabla Eating Logs
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS eating_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        replicated_meal TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT,
+        foods_json TEXT NOT NULL,
+        image_path TEXT,
+        notes TEXT,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    // 6. Tabla Sleeping Logs
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sleeping_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        sleep_type TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        quality_rating INTEGER NOT NULL,
+        awakenings INTEGER NOT NULL,
+        notes TEXT,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+  }
+
+  /// Búsqueda de alimentos en BEDCA
+  Future<List<Map<String, dynamic>>> searchFoods(String query) async {
+    try {
+      final db = await instance.database;
+      final cleanQuery = query.trim();
+
+      if (cleanQuery.isEmpty) {
+        return await db.query('foods', limit: 30);
+      }
+
+      return await db.query(
+        'foods',
+        where: 'name LIKE ?',
+        whereArgs: ['%$cleanQuery%'],
+        limit: 40,
+      );
+    } catch (e) {
+      debugPrint('Error en searchFoods: $e');
+      return [];
+    }
+  }
+
+  /// Búsqueda de actividades genéricas con filtro opcional de códigos asignados
+  Future<List<Map<String, dynamic>>> searchGenericActivities(
+    String query, {
+    List<String>? allowedCodes,
+  }) async {
+    final db = await instance.database;
+
+    List<String> conditions = [];
+    List<dynamic> whereArgs = [];
+
+    // Si se pasa una lista de códigos permitidos (desde REDCap)
+    if (allowedCodes != null && allowedCodes.isNotEmpty) {
+      final expandedCodes = <String>{};
+      for (var code in allowedCodes) {
+        final cleanCode = code.trim();
+        expandedCodes.add(cleanCode);
+        expandedCodes.add(cleanCode.padLeft(5, '0')); // ej. 07011
+        if (cleanCode.startsWith('0')) {
+          expandedCodes.add(cleanCode.substring(1)); // ej. 7011
+        }
+      }
+
+      final placeholders = List.filled(expandedCodes.length, '?').join(',');
+      conditions.add("code IN ($placeholders)");
+      whereArgs.addAll(expandedCodes);
+    }
+
+    // Filtro opcional por texto introducido por el usuario
+    if (query.trim().isNotEmpty) {
+      conditions.add("(description LIKE ? OR category LIKE ? OR code LIKE ?)");
+      final q = '%${query.trim()}%';
+      whereArgs.addAll([q, q, q]);
+    }
+
+    final whereClause = conditions.isNotEmpty ? conditions.join(' AND ') : null;
+
+    return await db.query(
+      'activities',
+      where: whereClause,
+      whereArgs: whereArgs.isNotEmpty ? whereArgs : null,
+    );
+  }
+
+  // Métodos de inserción
+  Future<int> insertNonWearLog(Map<String, dynamic> row) async {
+    final db = await instance.database;
+    try {
+      await db.execute("ALTER TABLE non_wear_logs ADD COLUMN activity_type TEXT DEFAULT 'Sentado / Tumbado';");
+    } catch (_) {}
+    try {
+      await db.execute("ALTER TABLE non_wear_logs ADD COLUMN other_activity_desc TEXT;");
+    } catch (_) {}
+    try {
+      await db.execute("ALTER TABLE non_wear_logs ADD COLUMN intensity_likert INTEGER DEFAULT 0;");
+    } catch (_) {}
+
+    return await db.insert('non_wear_logs', row);
+  }
+
+  Future<int> insertGenericActivityLog(Map<String, dynamic> row) async {
+    final db = await instance.database;
+    try {
+      await db.execute("ALTER TABLE generic_activity_logs ADD COLUMN intensity_likert INTEGER DEFAULT 0;");
+    } catch (_) {}
+    try {
+      // Migración defensiva si la base de datos local ya existía
+      await db.execute("ALTER TABLE generic_activity_logs ADD COLUMN video_path TEXT;");
+    } catch (_) {}
+
+    return await db.insert('generic_activity_logs', row);
+  }
+
+  Future<int> insertEatingLog(Map<String, dynamic> row) async {
+    final db = await instance.database;
+    return await db.insert('eating_logs', row);
+  }
+
+  Future<int> insertSleepingLog(Map<String, dynamic> row) async {
+    final db = await instance.database;
+    return await db.insert('sleeping_logs', row);
+  }
+
+  /// Guarda o actualiza la configuración descargada desde REDCap en el onboarding
+  Future<void> saveParticipantConfig(Map<String, dynamic> config) async {
+    final db = await instance.database;
+    try {
+      // Intenta añadir la columna por si la tabla ya existía de versiones previas
+      await db.execute("ALTER TABLE participant_config ADD COLUMN prefilled_meals_json TEXT;");
+    } catch (_) {
+      // Si la columna ya existe, SQLite ignora el error silenciosamente
+    }
+    await db.insert(
+      'participant_config',
+      config,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  /// Recupera la lista de dispositivos asignados para la pantalla de Non-Wear
+  Future<List<String>> getAssignedDevices(String participantId) async {
+    final db = await instance.database;
+    final result = await db.query(
+      'participant_config',
+      columns: ['assigned_devices'],
+      where: 'participant_id = ?',
+      whereArgs: [participantId],
+    );
+
+    if (result.isNotEmpty && result.first['assigned_devices'] != null) {
+      final rawDevices = result.first['assigned_devices'] as String;
+      if (rawDevices.contains('|')) {
+        return rawDevices
+            .split('|')
+            .map((d) => d.trim())
+            .where((d) => d.isNotEmpty)
+            .toList();
+      } else if (rawDevices.isNotEmpty) {
+        return [rawDevices.trim()];
+      }
+    }
+
+    return ['Muñeca dominante', 'Muslo']; // Fallback por defecto
+  }
+
+  /// Cierra la conexión a la base de datos y resetea la instancia en memoria (útil para tests)
+  Future<void> close() async {
+    if (_database != null) {
+      await _database!.close();
+      _database = null;
+    }
+  }
+}

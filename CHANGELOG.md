@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to the **HealthyTracker** project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [1.0.0] - 2026-08-22
+
+### Initial Release
+
+Initial public release of **HealthyTracker**, an offline-first mobile application for physical activity, sleep, and nutritional research protocols integrated with REDCap at the Universidad de Granada (RUN4HEALTH project).
+
+- **Dynamic Study Provisioning & Session Persistence**:
+  - Participant setup via REDCap Record ID.
+  - Persistent local session storage using `SharedPreferences` to ensure seamless auto-login and prevent accidental ID switching.
+  - Dynamic enabling/disabling of study modules (`Eating`, `Sleeping`, `Non-Wear`, `Generic Activity`) based on Day 0 REDCap JSON configuration.
+
+- **Offline-First Storage & Embedded Databases**:
+  - Local SQLite databases embedding the Spanish Food Composition Database (BEDCA) and the Compendium of Physical Activities.
+  - Transaction-safe local logging queues (`is_synced` flag) allowing full offline data collection.
+
+- **Research Logging Modules**:
+  - **Eating Form**: Dietary intake logging with BEDCA search, portion weights, plate photo capture, and barcode scanner integration (Open Food Facts Spain).
+  - **Sleeping Form**: Nocturnal sleep and daytime nap logs with timestamps, subjective quality ratings, and awakening counts.
+  - **Generic Physical Activity Form**: Activity selection filtered by study configuration, Borg RPE scale (0–10), and optional exercise validation video recording (up to 5 minutes).
+  - **Non-Wear Time Form**: Multi-device sensor removal tracking, reason classification, and replacement activity logging.
+
+- **Two-Phase REDCap REST API Synchronization**:
+  - Calculation of sequential repeated instances (`healthy_tracker` instrument).
+  - Batch tabular JSON import followed by multipart uploads for plate photos (`meal_photo`) and exercise videos (`act_video`).
+
+- **Project Metadata & Governance**:
+  - Open-source release under the Apache 2.0 License.
+  - Automated widget testing and repository documentation (`README.md`, `CHANGELOG.md`).
