@@ -66,5 +66,13 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+    <string>HealthyTracker necesita acceso a la cámara para tomar fotografías de los platos de comida y escanear códigos de barras.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>HealthyTracker necesita acceso a la galería para seleccionar fotos de comidas o vídeos de actividad física.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+    <string>HealthyTracker necesita permiso para guardar las fotografías de las comidas y los vídeos de validación en el dispositivo.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>HealthyTracker necesita acceso al micrófono para grabar vídeos de validación de actividad física.</string>
 </dict>
 </plist>
