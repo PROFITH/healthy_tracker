@@ -25,8 +25,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build iOS without signature
-        run: flutter build ios --release --no-codesign
+      - name: Build iOS with REDCap Environment Variables
+        env:
+          REDCAP_URL: ${{ secrets.REDCAP_URL }}
+          REDCAP_TOKEN: ${{ secrets.REDCAP_TOKEN }}
+        run: flutter build ios --release --no-codesign --dart-define=REDCAP_URL="$REDCAP_URL" --dart-define=REDCAP_TOKEN="$REDCAP_TOKEN"
 
       - name: Package as .ipa
         run: |
