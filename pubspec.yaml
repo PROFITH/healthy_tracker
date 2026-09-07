@@ -40,7 +40,7 @@ dependencies:
   # Image capture and camera (Meal plate / Attachments)
   image_picker: ^1.1.1
   # Barcode scanner (Open Food Facts España)
-  mobile_scanner: ^5.2.3
+  mobile_scanner: ^7.4.0
   # Utilities for participants ID and persistent Tokens
   shared_preferences: ^2.2.3
   # Notificaciones
