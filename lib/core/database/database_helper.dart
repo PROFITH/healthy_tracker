@@ -137,6 +137,22 @@ class DatabaseHelper {
         is_synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
+
+    // 7. Tabla de avisos aleatorios (EMA)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ema_prompts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        scheduled_time TEXT NOT NULL,
+        expires_time TEXT NOT NULL,
+        opened_time TEXT,
+        answered_time TEXT,
+        status TEXT NOT NULL DEFAULT 'scheduled',
+        activity TEXT,
+        borg INTEGER,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
   }
 
   /// Búsqueda de alimentos en BEDCA

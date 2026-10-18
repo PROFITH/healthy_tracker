@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../features/ema/ema_config.dart';
+
 /// Configuración del estudio cargada para un participante desde REDCap
 class AppStudyConfig {
   final String participantId;
@@ -13,6 +15,9 @@ class AppStudyConfig {
   final List<String> assignedActivities;
   final List<String> prefilledMeals;
 
+  /// Avisos aleatorios (EMA); desactivados si REDCap no los configura.
+  final EmaConfig ema;
+
   AppStudyConfig({
     required this.participantId,
     this.proyectoMadre,
@@ -24,6 +29,7 @@ class AppStudyConfig {
     required this.nonWearDevices,
     required this.assignedActivities,
     required this.prefilledMeals,
+    this.ema = const EmaConfig.disabled(),
   });
 
   factory AppStudyConfig.fromRedCapJson(Map<String, dynamic> json) {
@@ -98,6 +104,7 @@ class AppStudyConfig {
       nonWearDevices: devices,
       assignedActivities: activities,
       prefilledMeals: meals,
+      ema: EmaConfig.fromRedcapJson(json),
     );
   }
 
@@ -135,6 +142,7 @@ class AppStudyConfig {
       'nonWearDevices': nonWearDevices,
       'assignedActivities': assignedActivities,
       'prefilledMeals': prefilledMeals,
+      'ema': ema.toMap(),
     };
   }
 
@@ -150,6 +158,9 @@ class AppStudyConfig {
       nonWearDevices: List<String>.from(map['nonWearDevices'] ?? []),
       assignedActivities: List<String>.from(map['assignedActivities'] ?? []),
       prefilledMeals: List<String>.from(map['prefilledMeals'] ?? []),
+      ema: EmaConfig.fromMap(
+        map['ema'] == null ? null : Map<String, dynamic>.from(map['ema'] as Map),
+      ),
     );
   }
 

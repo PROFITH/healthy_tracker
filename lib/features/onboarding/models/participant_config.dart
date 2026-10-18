@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../ema/ema_config.dart';
+
 class ParticipantConfig {
   final String recordId;
   final String motherProject;
@@ -11,6 +13,7 @@ class ParticipantConfig {
   final Map<int, String> assignedActivities;
   final List<String> assignedDevices;
   final List<String> prefilledMeals;
+  final EmaConfig ema;
 
   ParticipantConfig({
     required this.recordId,
@@ -23,6 +26,7 @@ class ParticipantConfig {
     required this.assignedActivities,
     required this.assignedDevices,
     required this.prefilledMeals,
+    this.ema = const EmaConfig.disabled(),
   });
 
   factory ParticipantConfig.fromRedcapJson(Map<String, dynamic> json) {
@@ -70,6 +74,7 @@ class ParticipantConfig {
       assignedActivities: activities,
       assignedDevices: devices.isNotEmpty ? devices : ['Muñeca', 'Muslo'],
       prefilledMeals: meals,
+      ema: EmaConfig.fromRedcapJson(json),
     );
   }
 

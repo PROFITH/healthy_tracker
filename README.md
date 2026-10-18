@@ -21,6 +21,7 @@ The app interfaces directly with **REDCap (Research Electronic Data Capture)** a
 - **Sleeping (Rest & Recovery):** Record nocturnal sleep and daytime naps, timestamps (onset/wake), subjective quality ratings, and nocturnal awakenings.
 - **Generic Physical Activity:** Filter authorized study activities, set Borg Rating of Perceived Exertion (RPE 0–10), and optionally record/upload validation videos (up to 5 minutes) via camera or gallery.
 - **Non-Wear Time (Code 00000):** Track sensor removal periods across assigned devices (e.g., wrist, thigh), removal rationale (mandatory vs. discomfort), and concurrent replacement activities.
+- **Random Prompts (EMA, optional):** Stratified random notifications during the free-living days ask "What are you doing right now?" (one tap) and an optional effort rating (0–10). Enabled per participant from REDCap; see [docs/ema.md](docs/ema.md).
 
 ### 4. Robust Two-Phase REDCap Synchronization
 - **Tabular Data Payload:** Batches all pending SQLite records into repeated instrument instances (`healthy_tracker`) under the Day 8 study event.

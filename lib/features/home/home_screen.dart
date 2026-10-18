@@ -7,6 +7,7 @@ import '../forms/eating/eating_form_screen.dart';
 import '../forms/sleeping/sleeping_form_screen.dart';
 import '../forms/generic/generic_form_screen.dart';
 import '../forms/non_wear/non_wear_form_screen.dart';
+import '../ema/ema_banner.dart';
 
 class HomeScreen extends StatelessWidget {
   final AppStudyConfig config;
@@ -36,7 +37,8 @@ class HomeScreen extends StatelessWidget {
               final totalSynced = (results['non_wear'] ?? 0) +
                   (results['generic'] ?? 0) +
                   (results['sleeping'] ?? 0) +
-                  (results['eating'] ?? 0);
+                  (results['eating'] ?? 0) +
+                  (results['ema'] ?? 0);
 
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
@@ -54,6 +56,10 @@ class HomeScreen extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const SizedBox(height: 20),
+
+            // Aviso aleatorio pendiente (EMA)
+            if (config.ema.enabled)
+              EmaBanner(participantId: config.participantId),
 
             // 1. MÓDULO NON-WEAR (Me he quitado el dispositivo)
             if (config.enableNonWear)

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_config.dart';
 import '../../core/network/redcap_service.dart';
+import '../ema/ema_service.dart';
 import '../home/home_screen.dart';
 
 class OnboardingScreen extends StatefulWidget {
@@ -50,11 +51,15 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         nonWearDevices: config.assignedDevices,
         assignedActivities: config.assignedActivities.values.toList(),
         prefilledMeals: config.prefilledMeals,
+        ema: config.ema,
       );
 
       // <-- 2. Guardar la configuración de forma persistente en el dispositivo
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('saved_study_config', studyConfig.toJson());
+
+      // Calendario de avisos aleatorios (solo si REDCap los activa)
+      await EmaService().ensureScheduled(studyConfig);
 
       if (!mounted) return;
 

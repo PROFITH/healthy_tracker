@@ -1,8 +1,24 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_config.dart';
+import 'core/services/notification_service.dart';
+import 'features/ema/ema_prompt_screen.dart';
+import 'features/ema/ema_service.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
+
+/// Permite abrir un aviso aleatorio desde la notificación.
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+void _openEmaPrompt(String payload) {
+  final promptId = EmaService.promptIdFromPayload(payload);
+  if (promptId == null) return;
+  navigatorKey.currentState?.push(
+    MaterialPageRoute(builder: (_) => EmaPromptScreen(promptId: promptId)),
+  );
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +36,27 @@ void main() async {
     }
   }
 
+  // 2. Notificaciones y avisos aleatorios (EMA)
+  String? launchPayload;
+  try {
+    await NotificationService().init(onPayload: _openEmaPrompt);
+    launchPayload = await NotificationService().launchPayload();
+  } catch (e) {
+    debugPrint('No se pudieron inicializar las notificaciones: $e');
+  }
+
   runApp(HealthyTrackerApp(initialConfig: initialConfig));
+
+  // Reprograma los avisos pendientes sin retrasar el arranque.
+  if (initialConfig != null) {
+    unawaited(EmaService().ensureScheduled(initialConfig));
+  }
+
+  // Si la app se abrió desde un aviso, mostrarlo tras el primer frame.
+  if (launchPayload != null && initialConfig != null) {
+    final payload = launchPayload;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _openEmaPrompt(payload));
+  }
 }
 
 class HealthyTrackerApp extends StatelessWidget {
@@ -32,6 +68,7 @@ class HealthyTrackerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'HealthyTracker',
+      navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),

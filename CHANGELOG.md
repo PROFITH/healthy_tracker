@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- Random prompts (EMA): stratified random schedule per participant from optional Day 0 REDCap fields, local notifications that open a one-tap question with optional effort rating, a home card for an open prompt, and synchronization as `entry_type = 5` in a separate REDCap request. See `docs/ema.md`.
+
+### Fixed
+- Notifications are now initialized at start-up, and Android registers the receivers that deliver scheduled notifications and restore them after a reboot.
+- The time zone for scheduled notifications is set to Europe/Madrid instead of the `timezone` package default (UTC).
+
 ## [1.0.0] - 2026-08-22
 
 ### Initial Release

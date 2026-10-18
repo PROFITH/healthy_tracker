@@ -5,6 +5,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import '../database/database_helper.dart';
+import '../../features/ema/ema_prompt.dart';
+import '../../features/ema/ema_repository.dart';
 import '../../features/onboarding/models/participant_config.dart';
 
 class RedCapService {
@@ -144,6 +146,10 @@ class RedCapService {
     int syncedSleeping = 0;
     int syncedEating = 0;
 
+    // Los avisos aleatorios van en un envío aparte: si al proyecto REDCap aún
+    // le faltan sus campos, el resto de registros se sincroniza igual.
+    final int syncedEma = await syncEmaPrompts(participantId);
+
     final db = await DatabaseHelper.instance.database;
 
     // Buscamos todos los registros pendientes de sincronizar (is_synced = 0)
@@ -172,7 +178,7 @@ class RedCapService {
         nonWearLogs.length + activityLogs.length + sleepingLogs.length + eatingLogs.length;
     if (totalLogs == 0) {
       debugPrint('No hay registros locales pendientes de sincronizar.');
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0};
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma};
     }
 
     int currentInstance = await _getNextInstanceNumber(participantId);
@@ -390,6 +396,73 @@ class RedCapService {
       'generic': syncedGeneric,
       'sleeping': syncedSleeping,
       'eating': syncedEating,
+      'ema': syncedEma,
+    };
+  }
+
+  /// 3. AVISOS ALEATORIOS (EMA): envía los avisos contestados o caducados como
+  /// instancias del formulario 'healthy_tracker' con entry_type = 5.
+  static Future<int> syncEmaPrompts(String participantId, {EmaRepository? repository}) async {
+    final repo = repository ?? EmaRepository();
+
+    try {
+      await repo.expireOverdue(DateTime.now());
+      final prompts = await repo.pendingSync();
+      if (prompts.isEmpty) return 0;
+
+      int currentInstance = await _getNextInstanceNumber(participantId);
+      final payload = [
+        for (final prompt in prompts)
+          buildEmaRecord(participantId, prompt, currentInstance++),
+      ];
+
+      debugPrint('Enviando ${payload.length} avisos EMA a REDCap...');
+      final response = await http.post(
+        Uri.parse(redcapUrl),
+        body: {
+          'token': apiToken,
+          'content': 'record',
+          'format': 'json',
+          'type': 'flat',
+          'overwriteBehavior': 'normal',
+          'forceAutoNumber': 'false',
+          'data': jsonEncode(payload),
+          'returnContent': 'count',
+          'returnFormat': 'json',
+        },
+      ).timeout(const Duration(seconds: 45));
+
+      debugPrint('REDCap Sync EMA Status [${response.statusCode}]: ${response.body}');
+
+      if (response.statusCode == 200) {
+        final resData = jsonDecode(response.body);
+        if (resData['count'] != null && (resData['count'] as num) > 0) {
+          await repo.markSynced(prompts.map((p) => p.id!).toList());
+          return prompts.length;
+        }
+      }
+    } catch (e, stack) {
+      debugPrint('Excepción durante la sincronización de avisos EMA: $e\n$stack');
+    }
+    return 0;
+  }
+
+  /// Fila de REDCap de un aviso aleatorio.
+  static Map<String, dynamic> buildEmaRecord(String participantId, EmaPrompt prompt, int instance) {
+    final answered = prompt.status == EmaStatus.answered;
+    return {
+      "record_id": participantId,
+      "redcap_event_name": syncEventName,
+      "redcap_repeat_instrument": "healthy_tracker",
+      "redcap_repeat_instance": instance,
+      "entry_type": "5",
+      "ema_scheduled": _formatDateTimeForRedCap(prompt.scheduledTime.toIso8601String()),
+      "ema_opened": _formatDateTimeForRedCap(prompt.openedTime?.toIso8601String()),
+      "ema_answered": _formatDateTimeForRedCap(prompt.answeredTime?.toIso8601String()),
+      "ema_status": answered ? "1" : "2",
+      "ema_activity": answered ? (prompt.activity?.redcapCode ?? '') : '',
+      "ema_borg": answered ? (prompt.borg?.toString() ?? '') : '',
+      "healthy_tracker_complete": "2",
     };
   }
 
