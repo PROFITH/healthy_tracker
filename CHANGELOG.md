@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - Notifications are now initialized at start-up, and Android registers the receivers that deliver scheduled notifications and restore them after a reboot.
 - The time zone for scheduled notifications is set to Europe/Madrid instead of the `timezone` package default (UTC).
+- Android no longer backs up or restores app data, so reinstalling the app starts without a participant instead of restoring the previous participant ID and records.
 
 ## [1.0.0] - 2026-08-22
 
