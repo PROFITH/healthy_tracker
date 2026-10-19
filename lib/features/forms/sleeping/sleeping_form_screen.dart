@@ -2,13 +2,19 @@
 
 import 'package:flutter/material.dart';
 import '../../../core/database/database_helper.dart';
+import '../../ema/ema_prompt.dart';
+import '../../ema/ema_repository.dart';
 
 class SleepingFormScreen extends StatefulWidget {
   final String participantId;
 
+  /// Aviso de sueño que abrió el formulario, si lo hubo.
+  final int? emaPromptId;
+
   const SleepingFormScreen({
     super.key,
     required this.participantId,
+    this.emaPromptId,
   });
 
   @override
@@ -20,7 +26,7 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> {
   String _selectedSleepType = 'Sueño Nocturno';
 
   // 2. Marcas Temporales
-  DateTime _startDate = DateTime.now().subtract(const Duration(hours: 8));
+  DateTime _startDate = DateTime.now().subtract(const Duration(days: 1));
   TimeOfDay _startTime = const TimeOfDay(hour: 23, minute: 00);
   DateTime _endDate = DateTime.now();
   TimeOfDay _endTime = const TimeOfDay(hour: 07, minute: 00);
@@ -111,6 +117,12 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> {
       };
 
       await DatabaseHelper.instance.insertSleepingLog(logData);
+      await EmaRepository().completeForForm(
+        widget.participantId,
+        EmaKind.sleep,
+        DateTime.now(),
+        promptId: widget.emaPromptId,
+      );
 
       if (!mounted) return;
 

@@ -63,6 +63,7 @@ flutter:
   # Declaration of assets (Embedded SQLite database and resources)
   assets:
     - assets/database/
+    - assets/compendium/
     - assets/images/
     - assets/mock/redcap_onboarding_export.json
 

@@ -153,6 +153,51 @@ class DatabaseHelper {
         is_synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
+
+    // 8. Compendio de Actividades Físicas completo (se carga desde assets/compendium)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS compendium (
+        code TEXT PRIMARY KEY,
+        heading TEXT NOT NULL,
+        description TEXT NOT NULL,
+        mets REAL NOT NULL,
+        search_text TEXT NOT NULL
+      )
+    ''');
+
+    await _migrate(db);
+  }
+
+  /// Columnas añadidas después de la primera versión. SQLite no tiene
+  /// "ADD COLUMN IF NOT EXISTS": se añade solo la que falta.
+  Future<void> _migrate(Database db) async {
+    Future<void> addColumns(String table, Map<String, String> columns) async {
+      final existing = {
+        for (final row in await db.rawQuery('PRAGMA table_info($table)')) row['name'].toString(),
+      };
+      for (final entry in columns.entries) {
+        if (!existing.contains(entry.key)) {
+          await db.execute('ALTER TABLE $table ADD COLUMN ${entry.key} ${entry.value}');
+        }
+      }
+    }
+
+    await addColumns('ema_prompts', {
+      'kind': "TEXT NOT NULL DEFAULT 'random'",
+      'recall_start': 'TEXT',
+      'recall_end': 'TEXT',
+      'activity_code': 'TEXT',
+      'activity_description': 'TEXT',
+      'activity_mets': 'REAL',
+      'context': 'TEXT',
+      'exercise_done': 'INTEGER',
+    });
+    await addColumns('eating_logs', {'meal_type': 'TEXT'});
+    await addColumns('generic_activity_logs', {
+      'intensity_likert': 'INTEGER DEFAULT 0',
+      'video_path': 'TEXT',
+      'source': "TEXT NOT NULL DEFAULT 'manual'",
+    });
   }
 
   /// Búsqueda de alimentos en BEDCA

@@ -1,68 +1,97 @@
 // lib/features/forms/eating/eating_form_screen.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/database/database_helper.dart';
-import 'barcode_scanner_modal.dart';
 import '../../../core/network/open_food_facts_service.dart';
+import '../../ema/ema_prompt.dart';
+import '../../ema/ema_repository.dart';
+import 'barcode_scanner_modal.dart';
 
+/// Registro de una ingesta: tipo, inicio y fin, foto del plato y alimentos
+/// con sus cantidades (BEDCA, búsqueda o código de barras en Open Food Facts).
 class EatingFormScreen extends StatefulWidget {
   final String participantId;
-  final List<String> prefilledMeals;
+
+  /// Aviso de comida que abrió el formulario, si lo hubo.
+  final int? emaPromptId;
 
   const EatingFormScreen({
     super.key,
     required this.participantId,
-    required this.prefilledMeals,
+    this.emaPromptId,
   });
 
-  @override
-  State<EatingFormScreen> createState() => _EatingFormScreenState();
-}
-
-class _EatingFormScreenState extends State<EatingFormScreen> {
-  String? _selectedReplicatedMeal;
-  String _selectedMealType = 'Almuerzo';
-  final List<String> _mealTypes = [
+  /// Tipos de ingesta en el orden de los códigos de `meal_type` en REDCap (1-9).
+  static const mealTypes = [
     'Desayuno',
-    'Media Mañana',
+    'Media mañana',
     'Almuerzo',
     'Merienda',
     'Cena',
     'Pre-entreno',
     'Intra-entreno',
     'Post-entreno',
-    'Picoteo/Otros'
+    'Picoteo / Otros',
   ];
 
+  /// Tipo de ingesta más probable a una hora del día.
+  static String mealTypeForHour(int hour) {
+    if (hour < 11) return 'Desayuno';
+    if (hour < 13) return 'Media mañana';
+    if (hour < 17) return 'Almuerzo';
+    if (hour < 20) return 'Merienda';
+    return 'Cena';
+  }
+
+  @override
+  State<EatingFormScreen> createState() => _EatingFormScreenState();
+}
+
+class _EatingFormScreenState extends State<EatingFormScreen> {
+  late String _selectedMealType = EatingFormScreen.mealTypeForHour(DateTime.now().hour);
+
   DateTime _startDate = DateTime.now();
-  TimeOfDay _startTime = TimeOfDay.now();
+  TimeOfDay _startTime = TimeOfDay.fromDateTime(DateTime.now().subtract(const Duration(minutes: 30)));
   DateTime _endDate = DateTime.now();
   TimeOfDay _endTime = TimeOfDay.now();
 
   // Lista de alimentos añadidos a la ingesta
   final List<Map<String, dynamic>> _selectedFoods = [];
 
-  // Resultados del buscador BEDCA
+  // Resultados del buscador (BEDCA local y, si se pide, Open Food Facts)
   List<Map<String, dynamic>> _bedcaSearchResults = [];
+  List<Map<String, dynamic>> _offSearchResults = [];
   final TextEditingController _searchController = TextEditingController();
   bool _isLoadingSearch = false;
+  bool _isLoadingOff = false;
+  Timer? _offDebounce;
 
   File? _imageFile;
   final ImagePicker _picker = ImagePicker();
 
-  final TextEditingController _notesController = TextEditingController();
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.prefilledMeals.isNotEmpty) {
-      _selectedReplicatedMeal = widget.prefilledMeals.first;
-    }
     _searchBedcaFoods('');
+  }
+
+  @override
+  void dispose() {
+    _offDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String query) {
+    _searchBedcaFoods(query);
+    _offDebounce?.cancel();
+    setState(() => _offSearchResults = []);
   }
 
   void _searchBedcaFoods(String query) async {
@@ -90,6 +119,28 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
           _isLoadingSearch = false; // Se asegura de apagar la carga siempre
         });
       }
+    }
+  }
+
+  Future<void> _searchOpenFoodFacts() async {
+    final query = _searchController.text.trim();
+    if (query.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Escribe al menos 3 letras para buscar en Open Food Facts.')),
+      );
+      return;
+    }
+    setState(() => _isLoadingOff = true);
+    final results = await OpenFoodFactsService.searchProducts(query);
+    if (!mounted) return;
+    setState(() {
+      _offSearchResults = results;
+      _isLoadingOff = false;
+    });
+    if (results.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sin resultados en Open Food Facts (¿hay conexión a internet?).')),
+      );
     }
   }
 
@@ -199,10 +250,12 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
                   _selectedFoods.add({
                     'id': food['id'],
                     'name': food['name'],
+                    'source': food['source'] ?? 'bedca',
                     'grams': grams,
                     'is_weighed_scale': isWeighedInScale,
                     'energy_kcal': totalKcal,
                   });
+                  _offSearchResults = [];
                 });
                 Navigator.of(ctx).pop();
                 _searchController.clear();
@@ -253,13 +306,6 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
   }
 
   void _saveEatingLog() async {
-    if (_selectedReplicatedMeal == null && widget.prefilledMeals.isNotEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Selecciona la comida de referencia que estás repitiendo.')),
-      );
-      return;
-    }
-
     final startDateTime = DateTime(
       _startDate.year,
       _startDate.month,
@@ -292,7 +338,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
 
     if (_selectedFoods.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Añade al menos un alimento de BEDCA al registro.')),
+        const SnackBar(content: Text('Añade al menos un alimento al registro.')),
       );
       return;
     }
@@ -303,16 +349,24 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
 
     final logData = {
       'participant_id': widget.participantId,
-      'replicated_meal': _selectedReplicatedMeal ?? _selectedMealType,
+      // Ya no se replica una comida de referencia del Día 0.
+      'replicated_meal': '',
+      'meal_type': _selectedMealType,
       'start_time': startDateTime.toIso8601String(),
       'end_time': endDateTime.toIso8601String(),
       'foods_json': jsonEncode(_selectedFoods),
       'image_path': _imageFile!.path,
-      'notes': _notesController.text.trim(),
+      'notes': '',
       'is_synced': 0,
     };
 
     await DatabaseHelper.instance.insertEatingLog(logData);
+    await EmaRepository().completeForForm(
+      widget.participantId,
+      EmaKind.meal,
+      DateTime.now(),
+      promptId: widget.emaPromptId,
+    );
 
     if (!mounted) return;
 
@@ -330,11 +384,30 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
     Navigator.of(context).pop();
   }
 
+  Widget _title(String text) => Text(
+        text,
+        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+      );
+
+  Widget _foodTile(Map<String, dynamic> food) {
+    final name = food['name']?.toString() ?? '';
+    final energy = food['energy'] ?? food['energy_kcal'] ?? '-';
+    final fromOff = food['source'] == 'off';
+    return ListTile(
+      dense: true,
+      title: Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
+      subtitle: Text('$energy kcal / 100g · ${fromOff ? 'Open Food Facts' : 'BEDCA'}'),
+      trailing: const Icon(Icons.add_circle, color: Colors.orange),
+      onTap: () => _addFoodQuantityDialog(food),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final results = [..._offSearchResults, ..._bedcaSearchResults];
     return Scaffold(
       appBar: AppBar(
-        title: Text('Validación de Ingesta (${widget.participantId})'),
+        title: const Text('Registro de comida'),
         backgroundColor: Colors.orange,
         foregroundColor: Colors.white,
       ),
@@ -343,42 +416,14 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // 1. Comida de Referencia asignada en el Día 0
-            if (widget.prefilledMeals.isNotEmpty) ...[
-              const Text(
-                '1. Comida de Referencia (Día 0):',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _selectedReplicatedMeal,
-                decoration: const InputDecoration(
-                  border: OutlineInputBorder(),
-                  helperText: 'Selecciona el plato del Día 0 que has replicado',
-                ),
-                items: widget.prefilledMeals.map((meal) {
-                  return DropdownMenuItem(
-                    value: meal,
-                    child: Text(meal, overflow: TextOverflow.ellipsis),
-                  );
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) setState(() => _selectedReplicatedMeal = val);
-                },
-              ),
-              const Divider(height: 32),
-            ],
-
-            // 2. Tipo de Ingesta
-            const Text(
-              '2. Tipo de Ingesta:',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            // 1. Tipo de Ingesta
+            _title('1. Tipo de ingesta:'),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
+              key: const ValueKey('meal_type'),
               initialValue: _selectedMealType,
               decoration: const InputDecoration(border: OutlineInputBorder()),
-              items: _mealTypes.map((type) {
+              items: EatingFormScreen.mealTypes.map((type) {
                 return DropdownMenuItem(value: type, child: Text(type));
               }).toList(),
               onChanged: (val) {
@@ -388,11 +433,8 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
 
             const Divider(height: 32),
 
-            // 3. Duración de la comida
-            const Text(
-              '3. Duración de la comida (Inicio y Fin):',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            // 2. Duración de la comida
+            _title('2. Duración de la comida (inicio y fin):'),
             const SizedBox(height: 12),
             Row(
               children: [
@@ -422,11 +464,8 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
 
             const Divider(height: 32),
 
-            // 4. Fotografía del Plato
-            const Text(
-              '4. Fotografía del plato (Obligatoria):',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            // 3. Fotografía del Plato
+            _title('3. Fotografía del plato (obligatoria):'),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -457,11 +496,8 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
 
             const Divider(height: 32),
 
-            // 5. Alimentos Consumidos (BEDCA)
-            const Text(
-              '5. Alimentos consumidos y cantidades (BEDCA):',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
+            // 4. Alimentos Consumidos (BEDCA y Open Food Facts)
+            _title('4. Alimentos consumidos y cantidades:'),
             const SizedBox(height: 8),
             TextField(
               controller: _searchController,
@@ -473,56 +509,62 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
                         icon: const Icon(Icons.clear),
                         onPressed: () {
                           _searchController.clear();
-                          _searchBedcaFoods('');
+                          _onSearchChanged('');
                         },
                       )
                     : null,
                 border: const OutlineInputBorder(),
               ),
-              onChanged: _searchBedcaFoods,
+              onChanged: _onSearchChanged,
             ),
-            TextButton.icon(
-              onPressed: _scanBarcode,
-              icon: const Icon(Icons.qr_code_scanner, color: Colors.orange),
-              label: const Text(
-                'Escanear Código de Barras (Open Food Facts)',
-                style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
-              ),
+            Wrap(
+              children: [
+                TextButton.icon(
+                  onPressed: _isLoadingOff ? null : _searchOpenFoodFacts,
+                  icon: _isLoadingOff
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                      : const Icon(Icons.public, color: Colors.orange),
+                  label: const Text(
+                    'Buscar en Open Food Facts',
+                    style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _scanBarcode,
+                  icon: const Icon(Icons.qr_code_scanner, color: Colors.orange),
+                  label: const Text(
+                    'Escanear código de barras',
+                    style: TextStyle(color: Colors.orange, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 8),
 
             // Lista dinámica de autocompletado/resultados
             Container(
-              height: 180,
+              height: 220,
               decoration: BoxDecoration(
                 border: Border.all(color: Colors.grey.shade300),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: _isLoadingSearch
                   ? const Center(child: CircularProgressIndicator(color: Colors.orange))
-                  : _bedcaSearchResults.isEmpty
+                  : results.isEmpty
                       ? const Center(
-                          child: Text(
-                            'No se encontraron alimentos con ese término.',
-                            style: TextStyle(color: Colors.grey),
+                          child: Padding(
+                            padding: EdgeInsets.all(12),
+                            child: Text(
+                              'No está en BEDCA. Prueba «Buscar en Open Food Facts» o escanea el código de barras.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: Colors.grey),
+                            ),
                           ),
                         )
                       : ListView.separated(
-                          itemCount: _bedcaSearchResults.length,
+                          itemCount: results.length,
                           separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (context, index) {
-                            final food = _bedcaSearchResults[index];
-                            final name = food['name']?.toString() ?? '';
-                            final energy = food['energy'] ?? food['energy_kcal'] ?? '-';
-
-                            return ListTile(
-                              dense: true,
-                              title: Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
-                              subtitle: Text('$energy kcal / 100g'),
-                              trailing: const Icon(Icons.add_circle, color: Colors.orange),
-                              onTap: () => _addFoodQuantityDialog(food),
-                            );
-                          },
+                          itemBuilder: (context, index) => _foodTile(results[index]),
                         ),
             ),
 
@@ -558,23 +600,6 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
                   )),
             ],
 
-            const Divider(height: 32),
-
-            // 6. Observaciones
-            const Text(
-              '6. Observaciones opcionales:',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _notesController,
-              maxLines: 2,
-              decoration: const InputDecoration(
-                hintText: 'Ej. Plato replicado con ligera variación en el pan...',
-                border: OutlineInputBorder(),
-              ),
-            ),
-
             const SizedBox(height: 24),
 
             // Botón Guardar
@@ -583,7 +608,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
               icon: const Icon(Icons.save),
               label: _isSaving
                   ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text('GUARDAR REGISTRO LOCALMENTE', style: TextStyle(fontSize: 16)),
+                  : const Text('GUARDAR REGISTRO', style: TextStyle(fontSize: 16)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.orange,
                 foregroundColor: Colors.white,

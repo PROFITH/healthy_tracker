@@ -8,6 +8,7 @@ import '../forms/sleeping/sleeping_form_screen.dart';
 import '../forms/generic/generic_form_screen.dart';
 import '../forms/non_wear/non_wear_form_screen.dart';
 import '../ema/ema_banner.dart';
+import '../ema/notification_check_screen.dart';
 
 class HomeScreen extends StatelessWidget {
   final AppStudyConfig config;
@@ -48,18 +49,28 @@ class HomeScreen extends StatelessWidget {
               );
             },
           ),
+          PopupMenuButton<String>(
+            onSelected: (_) => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => NotificationCheckScreen(config: config)),
+            ),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'check', child: Text('Comprobar avisos')),
+            ],
+          ),
         ],
       ),
       body: Padding(
         padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        child: ListView(
           children: [
             const SizedBox(height: 20),
 
             // Aviso aleatorio pendiente (EMA)
             if (config.ema.enabled)
-              EmaBanner(participantId: config.participantId),
+              EmaBanner(
+                participantId: config.participantId,
+                recallMinutes: config.ema.recallMinutes,
+              ),
 
             // 1. MÓDULO NON-WEAR (Me he quitado el dispositivo)
             if (config.enableNonWear)
@@ -125,7 +136,7 @@ class HomeScreen extends StatelessWidget {
               _buildModuleCard(
                 context: context,
                 title: 'Registrar Comida',
-                subtitle: 'Comidas que he repetido de la entrevista',
+                subtitle: 'Tipo, horario, foto y alimentos',
                 icon: Icons.restaurant,
                 color: Colors.orange,
                 onTap: () {
@@ -133,7 +144,6 @@ class HomeScreen extends StatelessWidget {
                     MaterialPageRoute(
                       builder: (context) => EatingFormScreen(
                         participantId: config.participantId,
-                        prefilledMeals: config.prefilledMeals,
                       ),
                     ),
                   );

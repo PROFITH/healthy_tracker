@@ -80,34 +80,47 @@ class NotificationService {
     }
   }
 
-  /// Programa un aviso aleatorio para el instante [when] (hora absoluta).
+  /// Último error al programar un aviso, para mostrarlo en «Comprobar avisos».
+  String? lastScheduleError;
+
+  static const _emaChannelId = 'ema_prompt_channel';
+
+  AndroidNotificationDetails _emaAndroidDetails(Duration? expiry) => AndroidNotificationDetails(
+        _emaChannelId,
+        'Avisos RUN4HEALTH',
+        channelDescription: 'Preguntas breves sobre tu sueño, comidas y actividad',
+        importance: Importance.max,
+        priority: Priority.high,
+        category: AndroidNotificationCategory.reminder,
+        visibility: NotificationVisibility.public,
+        timeoutAfter: expiry?.inMilliseconds,
+      );
+
+  static const _emaDarwinDetails = DarwinNotificationDetails(
+    presentAlert: true,
+    presentSound: true,
+    interruptionLevel: InterruptionLevel.timeSensitive,
+  );
+
+  /// Programa un aviso para el instante [when] (hora absoluta).
   /// En Android la notificación desaparece sola al caducar ([expiry]).
   Future<void> scheduleEmaPrompt({
     required int promptId,
     required DateTime when,
     required Duration expiry,
+    required String title,
+    required String body,
   }) async {
-    final androidDetails = AndroidNotificationDetails(
-      'ema_prompt_channel',
-      'Avisos aleatorios RUN4HEALTH',
-      channelDescription: 'Preguntas breves sobre lo que estás haciendo',
-      importance: Importance.max,
-      priority: Priority.high,
-      category: AndroidNotificationCategory.reminder,
-      timeoutAfter: expiry.inMilliseconds,
+    final details = NotificationDetails(
+      android: _emaAndroidDetails(expiry),
+      iOS: _emaDarwinDetails,
     );
-    const darwinDetails = DarwinNotificationDetails(
-      presentAlert: true,
-      presentSound: true,
-      interruptionLevel: InterruptionLevel.timeSensitive,
-    );
-    final details = NotificationDetails(android: androidDetails, iOS: darwinDetails);
 
     final scheduled = tz.TZDateTime.from(when.toUtc(), tz.UTC);
     Future<void> schedule(AndroidScheduleMode mode) => _notificationsPlugin.zonedSchedule(
           emaNotificationIdBase + promptId,
-          '¿Qué estás haciendo ahora mismo?',
-          'Toca para contestar. Solo te llevará unos segundos.',
+          title,
+          body,
           scheduled,
           details,
           androidScheduleMode: mode,
@@ -121,8 +134,48 @@ class NotificationService {
     } catch (e) {
       // Sin permiso de alarmas exactas el aviso puede llegar unos minutos tarde.
       debugPrint('Alarma exacta no permitida, se usa inexacta: $e');
-      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+      try {
+        await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+      } catch (e2) {
+        lastScheduleError = '$e2';
+        rethrow;
+      }
     }
+  }
+
+  /// Muestra ahora una notificación de prueba (no necesita alarmas).
+  Future<void> showTestNotification() => _notificationsPlugin.show(
+        emaNotificationIdBase - 1,
+        'Prueba de avisos RUN4HEALTH',
+        'Si ves esto fuera de la app, las notificaciones funcionan.',
+        NotificationDetails(android: _emaAndroidDetails(null), iOS: _emaDarwinDetails),
+      );
+
+  /// Estado de los permisos y avisos programados, para «Comprobar avisos».
+  Future<NotificationDiagnostics> diagnostics() async {
+    bool? enabled;
+    bool? exact;
+    if (Platform.isAndroid) {
+      final androidImpl = _notificationsPlugin
+          .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+      enabled = await androidImpl?.areNotificationsEnabled();
+      exact = await androidImpl?.canScheduleExactNotifications();
+    }
+    final pending = await _notificationsPlugin.pendingNotificationRequests();
+    return NotificationDiagnostics(
+      notificationsEnabled: enabled,
+      exactAlarmsAllowed: exact,
+      pendingCount: pending.length,
+      lastError: lastScheduleError,
+    );
+  }
+
+  /// Abre el ajuste de alarmas exactas (Android 12+), si hace falta.
+  Future<void> requestExactAlarms() async {
+    if (!Platform.isAndroid) return;
+    final androidImpl = _notificationsPlugin
+        .resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+    await androidImpl?.requestExactAlarmsPermission();
   }
 
   Future<void> cancelEmaPrompt(int promptId) =>
@@ -181,7 +234,7 @@ class NotificationService {
       matchDateTimeComponents: DateTimeComponents.time, // Se repite diariamente a las 21:15
     );
 
-    debugPrint('Recordatorio diario programado para las 21:00 h (Android / iOS).');
+    debugPrint('Recordatorio diario programado para las 21:15 h (Android / iOS).');
   }
 
   tz.TZDateTime _nextInstanceOfTime(int hour, int minute) {
@@ -193,4 +246,19 @@ class NotificationService {
     }
     return scheduledDate;
   }
+}
+
+class NotificationDiagnostics {
+  /// null cuando la plataforma no lo dice (iOS).
+  final bool? notificationsEnabled;
+  final bool? exactAlarmsAllowed;
+  final int pendingCount;
+  final String? lastError;
+
+  const NotificationDiagnostics({
+    required this.notificationsEnabled,
+    required this.exactAlarmsAllowed,
+    required this.pendingCount,
+    required this.lastError,
+  });
 }

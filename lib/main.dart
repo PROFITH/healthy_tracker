@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_config.dart';
 import 'core/services/notification_service.dart';
-import 'features/ema/ema_prompt_screen.dart';
+import 'features/ema/ema_router.dart';
 import 'features/ema/ema_service.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
@@ -14,10 +14,9 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 void _openEmaPrompt(String payload) {
   final promptId = EmaService.promptIdFromPayload(payload);
-  if (promptId == null) return;
-  navigatorKey.currentState?.push(
-    MaterialPageRoute(builder: (_) => EmaPromptScreen(promptId: promptId)),
-  );
+  final navigator = navigatorKey.currentState;
+  if (promptId == null || navigator == null) return;
+  openEmaPrompt(navigator, promptId);
 }
 
 void main() async {

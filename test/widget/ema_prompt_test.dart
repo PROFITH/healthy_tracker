@@ -29,16 +29,26 @@ void main() {
     await DatabaseHelper.instance.close();
   });
 
-  Future<EmaPrompt> insertPrompt(DateTime scheduled, {int expiryMinutes = 30}) async {
+  Future<EmaPrompt> insertPrompt(DateTime scheduled, {int expiryMinutes = 30, EmaKind kind = EmaKind.random}) async {
     final inserted = await repository.insertAll([
       EmaPrompt(
         participantId: participant,
+        kind: kind,
         scheduledTime: scheduled,
         expiresTime: scheduled.add(Duration(minutes: expiryMinutes)),
       ),
     ]);
     return inserted.single;
   }
+
+  EmaRandomAnswer answerAt(DateTime end) => EmaRandomAnswer(
+        start: end.subtract(const Duration(minutes: 30)),
+        end: end,
+        activityCode: '12150',
+        activityDescription: 'Correr',
+        activityMets: 8.0,
+        context: EmaContext.exercise,
+      );
 
   group('EmaRepository', () {
     test('solo acepta respuestas dentro del plazo y caduca las demás', () async {
@@ -47,10 +57,10 @@ void main() {
       final late = await insertPrompt(now.subtract(const Duration(hours: 2)));
       final future = await insertPrompt(now.add(const Duration(hours: 1)));
 
-      expect((await repository.openPrompt(participant, now))?.id, open.id);
-      expect(await repository.answer(late.id!, EmaActivity.walking, 4, now), isFalse);
-      expect(await repository.answer(future.id!, EmaActivity.walking, 4, now), isFalse);
-      expect(await repository.answer(open.id!, EmaActivity.walking, 4, now), isTrue);
+      expect((await repository.openPrompts(participant, now)).map((p) => p.id), [open.id]);
+      expect(await repository.answerRandom(late.id!, answerAt(now), now), isFalse);
+      expect(await repository.answerRandom(future.id!, answerAt(now), now), isFalse);
+      expect(await repository.answerRandom(open.id!, answerAt(now), now), isTrue);
 
       expect(await repository.expireOverdue(now), 1);
       expect((await repository.upcoming(participant, now)).map((p) => p.id), [future.id]);
@@ -62,45 +72,87 @@ void main() {
       expect(await repository.pendingSync(), isEmpty);
     });
 
-    test('el registro de REDCap lleva entry_type 5 y los códigos de respuesta', () async {
+    test('guardar el registro de sueño cierra el aviso de sueño abierto', () async {
+      final now = DateTime.now();
+      final sleep = await insertPrompt(now.subtract(const Duration(minutes: 10)), kind: EmaKind.sleep, expiryMinutes: 180);
+      await insertPrompt(now.subtract(const Duration(minutes: 5)));
+
+      expect(await repository.completeForForm(participant, EmaKind.meal, now), isFalse);
+      expect(await repository.completeForForm(participant, EmaKind.sleep, now), isTrue);
+      final closed = (await repository.getById(sleep.id!))!;
+      expect(closed.status, EmaStatus.answered);
+      expect(closed.openedTime, isNotNull);
+      expect((await repository.openPrompts(participant, now)).single.kind, EmaKind.random);
+    });
+
+    test('los avisos de prueba no se envían a REDCap', () async {
+      final now = DateTime.now();
+      final test = await insertPrompt(now.subtract(const Duration(minutes: 1)), kind: EmaKind.test);
+      await repository.answerRandom(test.id!, answerAt(now), now);
+      expect(await repository.pendingSync(), isEmpty);
+      expect(await repository.countForParticipant(participant), 0);
+    });
+
+    test('el registro de REDCap lleva el tipo de aviso y la respuesta', () async {
       final now = DateTime.now();
       final prompt = await insertPrompt(now.subtract(const Duration(minutes: 1)));
-      await repository.answer(prompt.id!, EmaActivity.running, 7, now);
+      await repository.answerRandom(prompt.id!, answerAt(now), now);
       final answered = (await repository.getById(prompt.id!))!;
 
       final record = RedCapService.buildEmaRecord(participant, answered, 12);
       expect(record['entry_type'], '5');
+      expect(record['ema_type'], EmaKind.random.redcapCode);
       expect(record['redcap_repeat_instance'], 12);
       expect(record['ema_status'], '1');
-      expect(record['ema_activity'], EmaActivity.running.redcapCode);
-      expect(record['ema_borg'], '7');
-      expect(record['ema_scheduled'], matches(RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$')));
+      expect(record['ema_act_code'], '12150');
+      expect(record['ema_context'], EmaContext.exercise.redcapCode);
+      expect(record['ema_recall_start'], matches(RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$')));
+      expect(record['ema_exercise_done'], '');
+
+      final exercise = await insertPrompt(now.subtract(const Duration(minutes: 1)), kind: EmaKind.exercise);
+      await repository.answerExercise(exercise.id!, false, now);
+      final exerciseRecord = RedCapService.buildEmaRecord(participant, (await repository.getById(exercise.id!))!, 13);
+      expect(exerciseRecord['ema_type'], EmaKind.exercise.redcapCode);
+      expect(exerciseRecord['ema_exercise_done'], '0');
+      expect(exerciseRecord['ema_act_code'], '');
     });
   });
 
   /// Deja correr las consultas de SQLite (reales) hasta que aparezca [finder].
   Future<void> pumpUntil(WidgetTester tester, Finder finder) async {
-    for (var i = 0; i < 40 && finder.evaluate().isEmpty; i++) {
+    for (var i = 0; i < 60 && finder.evaluate().isEmpty; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pump();
     }
   }
 
-  testWidgets('EmaPromptScreen guarda la respuesta con un toque y Borg opcional', (tester) async {
+  testWidgets('El aviso aleatorio pide actividad del compendio, periodo y contexto', (tester) async {
     late EmaPrompt prompt;
     await tester.runAsync(() async {
       prompt = await insertPrompt(DateTime.now().subtract(const Duration(minutes: 2)));
     });
 
-    await tester.pumpWidget(MaterialApp(home: EmaPromptScreen(promptId: prompt.id!)));
-    await pumpUntil(tester, find.text('¿Qué estás haciendo ahora mismo?'));
+    await tester.pumpWidget(MaterialApp(home: EmaPromptScreen(promptId: prompt.id!, recallMinutes: 20)));
+    await pumpUntil(tester, find.text('¿Qué estabas haciendo justo antes de este aviso?'));
+    expect(find.text('¿Qué estabas haciendo justo antes de este aviso?'), findsOneWidget);
 
-    expect(find.text('¿Qué estás haciendo ahora mismo?'), findsOneWidget);
-    expect(find.byKey(const ValueKey('ema_save')), findsNothing);
+    FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('ema_save')));
+    expect(save().onPressed, isNull);
 
-    await tester.tap(find.byKey(const ValueKey('ema_sitting')));
+    // Elegir la actividad en el buscador del compendio.
+    await tester.tap(find.byKey(const ValueKey('ema_pick_activity')));
+    await pumpUntil(tester, find.byKey(const ValueKey('compendium_search')));
+    await tester.enterText(find.byKey(const ValueKey('compendium_search')), 'sentado silencio');
+    await pumpUntil(tester, find.byKey(const ValueKey('compendium_07021')));
+    await tester.tap(find.byKey(const ValueKey('compendium_07021')));
+    await pumpUntil(tester, find.text('Estar sentado, en silencio'));
+    await tester.pump(const Duration(seconds: 1)); // Fin de la animación del buscador.
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_context_leisure')), 200);
+    await tester.tap(find.byKey(const ValueKey('ema_context_leisure')));
     await tester.pump();
     await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_save')), 200);
+    expect(save().onPressed, isNotNull);
     await tester.tap(find.byKey(const ValueKey('ema_save')));
     await pumpUntil(tester, find.text('¡Gracias! Respuesta guardada.'));
 
@@ -109,8 +161,9 @@ void main() {
       saved = (await repository.getById(prompt.id!))!;
     });
     expect(saved.status, EmaStatus.answered);
-    expect(saved.activity, EmaActivity.sitting);
-    expect(saved.borg, isNull);
+    expect(saved.activityCode, '07021');
+    expect(saved.context, EmaContext.leisure);
+    expect(saved.recallEnd!.difference(saved.recallStart!).inMinutes, 20);
     expect(saved.openedTime, isNotNull);
   });
 }

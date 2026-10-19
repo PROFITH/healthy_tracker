@@ -1,0 +1,51 @@
+code,major_heading,major_heading_es,met,description_en,description_es
+07011,Sedentario,Sedentario,1.0,,Estar tumbado sin hacer nada
+07021,Sedentario,Sedentario,1.0,,"Estar sentado, en silencio"
+09030,Miscelanea,Miscelanea,1.0,,"Estar sentado, leyendo"
+11582,Trabajo,Trabajo,1.3,,"Estar sentado, trabajo con ordenador"
+07050,Sedentario,Sedentario,1.3,,"Recostado, escribiendo"
+07040,Sedentario,Sedentario,1.3,,"Estar de pie, quieto"
+09040,Miscelanea,Miscelanea,1.3,,"Sentado, escribiendo"
+05080,Hogar,Hogar,1.3,,"Sentando, envolviendo un regalo"
+09010,Miscelanea,Miscelanea,1.5,,"Jugar a las cartas, sentado"
+07023,Sedentario,Sedentario,1.8,,"Sentado, moviendo los pies"
+09020,Miscelanea,Miscelanea,1.8,,"Dibujar o escribir, de pie"
+05131,Hogar,Hogar,2.0,,Limpiar suelo con apoyo de manos y rodillas
+13040,Autocuidado,Autocuidado,2.0,,Lavarse las manos o los dientes
+02101,Acondicionamiento,Acondicionamiento,2.3,,"Estiramientos, suave"
+05032,Hogar,Hogar,2.3,,Limpiar muebles
+05090,Hogar,Hogar,2.3,,Doblar o colgar ropa
+13045,Autocuidado,Autocuidado,2.5,,"Peinarse, de pie"
+13020,Autocuidado,Autocuidado,2.8,,Vestirse o desvestirse
+11796,Trabajo,Trabajo,3.0,,Caminar recogiendo cosas
+02056,Acondicionamiento,Acondicionamiento,3.0,,Ejercicio con peso corporal (sentadilla)
+05022,Hogar,Hogar,3.2,,Limpiar ventanas
+05010,Hogar,Hogar,3.3,,Barrer el suelo
+17070,Caminata,Caminata,3.5,,Bajar escaleras
+16060,Transporte,Transporte,3.5,,"Caminar para desplazarse, 2.8-3.2 mph"
+17133,Caminar,Caminar,4.5,,"Subir escaleras, ritmo lento"
+02048,Acondicionamiento,Acondicionamiento,5.0,,Usar elíptica
+17020,Caminata,Caminata,5.0,,Transporte de cargas de 7 Kg (ej: maleta)
+12029,Carrera,Carrera,6.0,,"Correr, 6,5 km/h (9 min/km)"
+02070,Acondicionamiento,Acondicionamiento,7.0,,"Remo, fijo, 100 watts"
+05056,Hogar,Hogar,7.5,,Transporte de alimentos subiendo escaleras
+12030,Carrera,Carrera,8.3,,"Correr, 8 km/h (7,5 min/km)"
+17134,Caminar,Caminar,9.3,,"Subir escaleras, ritmo rapido"
+15610,Deporte,Deporte,7.0,,"Fútbol, general"
+12070,Carrera,Carrera,11.0,,"Correr, 11,3 km/h (5,3 min/km)"
+12090,Carrera,Carrera,11.8,,"Correr, 12,9 km/h (4,7 min/km)"
+12110,Carrera,Carrera,12.8,,"Correr, 14,5 km/h (4,1 min/km)"
+12050,Carrera,Carrera,9.8,,"Correr, 9,6 km/h (6,3 min/km)"
+02103,Acondicionamiento,Acondicionamiento,1.8,,Pilates
+02150,Acondicionamiento,Acondicionamiento,2.3,,Yoga
+18120,Actividades Acuáticas,Actividades Acuáticas,3.0,,Vela
+15255,Deporte,Deporte,4.5,,Golf
+02052,Acondicionamiento,Acondicionamiento,5.0,,Entrenamiento de fuerza (con pesas)
+18240,Natacion,Natacion,5.8,,"Nadar largos, estilo libre, lento"
+15055,Deporte,Deporte,6.5,,"Baloncesto, general"
+15675,Deporte,Deporte,7.3,,"Tenis, general"
+01015,Ciclismo,Ciclismo,7.5,,"Ciclismo, general"
+02020,Acondicionamiento,Acondicionamiento,7.5,,"Calistenia, flexiones, burpees"
+02040,Acondicionamiento,Acondicionamiento,7.5,,"Entrenamiento en circuito, tipo crossfit"
+15040,Deporte,Deporte,8.0,,"Baloncesto, partido"
+02035,Acondicionamiento,Acondicionamiento,4.3,,Entrenamiento en circuito moderado

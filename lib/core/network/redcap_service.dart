@@ -238,6 +238,8 @@ class RedCapService {
         "act_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
         "act_rpe": intensityVal.toString(),
         "act_notes": log['notes']?.toString() ?? '',
+        // 1 = registro desde la pantalla principal, 2 = aviso de ejercicio de la noche
+        "act_source": log['source']?.toString() == 'ema_exercise' ? "2" : "1",
         "healthy_tracker_complete": "2",
       });
     }
@@ -285,7 +287,9 @@ class RedCapService {
         "redcap_repeat_instance": thisEatingInstance,
         "entry_type": "4",
         "meal_replicated": log['replicated_meal']?.toString() ?? '',
-        "meal_type": _mapMealType(log['replicated_meal']?.toString() ?? ''),
+        "meal_type": _mapMealType(
+          (log['meal_type'] ?? log['replicated_meal'])?.toString() ?? '',
+        ),
         "meal_time": _formatDateTimeForRedCap(log['start_time']?.toString()),
         "meal_time_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
         "meal_scale_used": usedScale ? "1" : "2",
@@ -447,21 +451,30 @@ class RedCapService {
     return 0;
   }
 
-  /// Fila de REDCap de un aviso aleatorio.
+  /// Fila de REDCap de un aviso (sueño, comida, ejercicio o aleatorio).
   static Map<String, dynamic> buildEmaRecord(String participantId, EmaPrompt prompt, int instance) {
     final answered = prompt.status == EmaStatus.answered;
+    final random = answered && prompt.kind == EmaKind.random;
     return {
       "record_id": participantId,
       "redcap_event_name": syncEventName,
       "redcap_repeat_instrument": "healthy_tracker",
       "redcap_repeat_instance": instance,
       "entry_type": "5",
+      "ema_type": prompt.kind.redcapCode,
       "ema_scheduled": _formatDateTimeForRedCap(prompt.scheduledTime.toIso8601String()),
       "ema_opened": _formatDateTimeForRedCap(prompt.openedTime?.toIso8601String()),
       "ema_answered": _formatDateTimeForRedCap(prompt.answeredTime?.toIso8601String()),
       "ema_status": answered ? "1" : "2",
-      "ema_activity": answered ? (prompt.activity?.redcapCode ?? '') : '',
-      "ema_borg": answered ? (prompt.borg?.toString() ?? '') : '',
+      "ema_recall_start": random ? _formatDateTimeForRedCap(prompt.recallStart?.toIso8601String()) : '',
+      "ema_recall_end": random ? _formatDateTimeForRedCap(prompt.recallEnd?.toIso8601String()) : '',
+      "ema_act_code": random ? (prompt.activityCode ?? '') : '',
+      "ema_act_description": random ? (prompt.activityDescription ?? '') : '',
+      "ema_act_mets": random ? (prompt.activityMets?.toString() ?? '') : '',
+      "ema_context": random ? (prompt.context?.redcapCode ?? '') : '',
+      "ema_exercise_done": answered && prompt.kind == EmaKind.exercise
+          ? (prompt.exerciseDone == true ? "1" : "0")
+          : '',
       "healthy_tracker_complete": "2",
     };
   }
@@ -603,6 +616,7 @@ class RedCapService {
 
   static String _mapMealType(String meal) {
     final lower = meal.toLowerCase();
+    if (lower.contains('comida')) return '3';
     if (lower.contains('desayuno')) return '1';
     if (lower.contains('media')) return '2';
     if (lower.contains('almuerzo')) return '3';

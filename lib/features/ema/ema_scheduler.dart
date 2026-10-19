@@ -3,48 +3,123 @@
 import 'dart:math';
 
 import 'ema_config.dart';
+import 'ema_prompt.dart';
 
-/// Genera el calendario de avisos aleatorios.
+/// Un aviso del calendario: cuándo salta y de qué tipo es.
+class ScheduledEma {
+  final DateTime time;
+  final EmaKind kind;
+  const ScheduledEma(this.time, this.kind);
+}
+
+/// Genera el calendario de avisos.
 ///
-/// Cada día, la franja [startHour, endHour) se divide en `promptsPerDay`
-/// bloques iguales y se elige un instante al azar dentro de cada bloque
-/// (muestreo estratificado). Se deja un margen de `minGapMinutes / 2` en los
-/// bordes de cada bloque, de modo que dos avisos seguidos nunca quedan a menos
-/// de `minGapMinutes`. Si los bloques son demasiado cortos para ese margen, el
-/// margen se reduce para que siga habiendo un aviso por bloque.
+/// Cada día lleva tres avisos fijos: sueño a `startHour`, comida a
+/// `mealMinute` y ejercicio a `exerciseMinute`. Los avisos fijos parten la
+/// franja [startHour, endHour) en tramos; los `promptsPerDay` avisos
+/// aleatorios se reparten entre los tramos según su duración, y dentro de
+/// cada tramo se dividen en bloques iguales con un aviso al azar por bloque
+/// (muestreo estratificado). Los aleatorios quedan al menos `minGapMinutes`
+/// después de un aviso fijo, y a `minGapMinutes / 2` del borde de su bloque,
+/// así que dos aleatorios seguidos nunca quedan a menos de `minGapMinutes`.
+/// Si los bloques son demasiado cortos, el margen se reduce para que siga
+/// habiendo un aviso por bloque.
 class EmaScheduler {
-  static List<DateTime> generate({
+  static List<ScheduledEma> generate({
     required EmaConfig config,
     required DateTime firstDay,
     Random? random,
     DateTime? notBefore,
   }) {
     final rng = random ?? Random();
-    final windowMinutes = (config.endHour - config.startHour) * 60;
-    final blockMinutes = windowMinutes / config.promptsPerDay;
-    // Margen a cada lado; como máximo un 40 % del bloque.
-    final margin = min(config.minGapMinutes / 2, blockMinutes * 0.4);
+    final windowStart = config.startHour * 60;
+    final windowEnd = config.endHour * 60;
 
-    final prompts = <DateTime>[];
+    // Avisos fijos en minutos desde medianoche.
+    final fixed = <int, EmaKind>{windowStart: EmaKind.sleep};
+    for (final entry in {
+      config.mealMinute: EmaKind.meal,
+      config.exerciseMinute: EmaKind.exercise,
+    }.entries) {
+      if (entry.key > windowStart && entry.key < 24 * 60) fixed[entry.key] = entry.value;
+    }
+
+    final randomMinutes = _randomMinutes(config, fixed.keys.toList()..sort(), windowStart, windowEnd, rng);
+
+    final prompts = <ScheduledEma>[];
     for (var day = 0; day < config.days; day++) {
-      final windowStart = DateTime(
-        firstDay.year,
-        firstDay.month,
-        firstDay.day + day,
-        config.startHour,
-      );
+      final midnight = DateTime(firstDay.year, firstDay.month, firstDay.day + day);
+      DateTime at(double minutes) => DateTime(
+            midnight.year,
+            midnight.month,
+            midnight.day,
+            0,
+            0,
+            (minutes * 60).round(),
+          );
 
-      for (var block = 0; block < config.promptsPerDay; block++) {
-        final from = block * blockMinutes + margin;
-        final to = (block + 1) * blockMinutes - margin;
-        final offsetSeconds = ((from + rng.nextDouble() * (to - from)) * 60).round();
-        final prompt = windowStart.add(Duration(seconds: offsetSeconds));
+      final today = <ScheduledEma>[
+        for (final entry in fixed.entries) ScheduledEma(at(entry.key.toDouble()), entry.value),
+        for (final minutes in randomMinutes()) ScheduledEma(at(minutes), EmaKind.random),
+      ]..sort((a, b) => a.time.compareTo(b.time));
 
-        if (notBefore == null || prompt.isAfter(notBefore)) {
-          prompts.add(prompt);
-        }
-      }
+      prompts.addAll(today.where((p) => notBefore == null || p.time.isAfter(notBefore)));
     }
     return prompts;
+  }
+
+  /// Devuelve una función que sortea los minutos de los aleatorios de un día.
+  static List<double> Function() _randomMinutes(
+    EmaConfig config,
+    List<int> fixedSorted,
+    int windowStart,
+    int windowEnd,
+    Random rng,
+  ) {
+    // Tramos entre avisos fijos dentro de la franja de los aleatorios.
+    final cuts = [...fixedSorted.where((m) => m < windowEnd), windowEnd];
+    final segments = <({int from, int to, bool fixedEnd})>[];
+    for (var i = 0; i < cuts.length - 1; i++) {
+      if (cuts[i + 1] > cuts[i]) {
+        segments.add((from: cuts[i], to: cuts[i + 1], fixedEnd: i + 1 < cuts.length - 1));
+      }
+    }
+
+    // Reparto proporcional a la duración (método del mayor resto).
+    final total = segments.fold<int>(0, (sum, s) => sum + (s.to - s.from));
+    final counts = List<int>.filled(segments.length, 0);
+    if (total > 0 && config.promptsPerDay > 0) {
+      final exact = [for (final s in segments) config.promptsPerDay * (s.to - s.from) / total];
+      for (var i = 0; i < segments.length; i++) {
+        counts[i] = exact[i].floor();
+      }
+      final order = List<int>.generate(segments.length, (i) => i)
+        ..sort((a, b) => (exact[b] - counts[b]).compareTo(exact[a] - counts[a]));
+      var left = config.promptsPerDay - counts.fold<int>(0, (a, b) => a + b);
+      for (final i in order) {
+        if (left == 0) break;
+        counts[i]++;
+        left--;
+      }
+    }
+
+    return () {
+      final minutes = <double>[];
+      for (var s = 0; s < segments.length; s++) {
+        final segment = segments[s];
+        final n = counts[s];
+        if (n == 0) continue;
+        final block = (segment.to - segment.from) / n;
+        final half = min(config.minGapMinutes / 2, block * 0.4);
+        // Junto a un aviso fijo se deja la separación completa.
+        final full = min(config.minGapMinutes.toDouble(), block * 0.4);
+        for (var b = 0; b < n; b++) {
+          final from = segment.from + b * block + (b == 0 ? full : half);
+          final to = segment.from + (b + 1) * block - (b == n - 1 && segment.fixedEnd ? full : half);
+          minutes.add(from + rng.nextDouble() * max(to - from, 0));
+        }
+      }
+      return minutes;
+    };
   }
 }

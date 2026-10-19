@@ -2,16 +2,29 @@
 
 import 'package:flutter/material.dart';
 
+import '../../core/database/compendium_repository.dart';
+import '../compendium/compendium_picker.dart';
 import 'ema_prompt.dart';
 import 'ema_repository.dart';
+import 'time_range_field.dart';
 
-/// Pantalla de un aviso aleatorio: una pregunta con respuesta de un toque y
-/// una escala de esfuerzo opcional.
+/// Pantalla de un aviso aleatorio: qué estaba haciendo el participante justo
+/// antes del aviso, entre qué horas y en qué contexto.
 class EmaPromptScreen extends StatefulWidget {
   final int promptId;
-  final EmaRepository? repository;
 
-  const EmaPromptScreen({super.key, required this.promptId, this.repository});
+  /// Minutos del periodo previo que se proponen (el participante lo ajusta).
+  final int recallMinutes;
+  final EmaRepository? repository;
+  final CompendiumRepository? compendium;
+
+  const EmaPromptScreen({
+    super.key,
+    required this.promptId,
+    this.recallMinutes = 30,
+    this.repository,
+    this.compendium,
+  });
 
   @override
   State<EmaPromptScreen> createState() => _EmaPromptScreenState();
@@ -19,16 +32,24 @@ class EmaPromptScreen extends StatefulWidget {
 
 class _EmaPromptScreenState extends State<EmaPromptScreen> {
   late final EmaRepository _repository = widget.repository ?? EmaRepository();
+  late final CompendiumRepository _compendium = widget.compendium ?? CompendiumRepository();
 
   EmaPrompt? _prompt;
   bool _loading = true;
-  EmaActivity? _selected;
-  int? _borg;
   bool _saving = false;
+
+  late DateTime _start;
+  late DateTime _end;
+  CompendiumActivity? _activity;
+  List<CompendiumActivity> _recent = [];
+  EmaContext? _context;
 
   @override
   void initState() {
     super.initState();
+    final now = DateTime.now();
+    _end = DateTime(now.year, now.month, now.day, now.hour, now.minute);
+    _start = _end.subtract(Duration(minutes: widget.recallMinutes));
     _load();
   }
 
@@ -38,19 +59,47 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
     if (prompt != null && prompt.isOpenAt(now)) {
       await _repository.markOpened(widget.promptId, now);
     }
+    var recent = <CompendiumActivity>[];
+    if (prompt != null) {
+      try {
+        recent = await _compendium.recent(prompt.participantId, limit: 4);
+      } catch (_) {}
+    }
     if (!mounted) return;
     setState(() {
       _prompt = prompt;
+      _recent = recent;
       _loading = false;
     });
   }
 
-  Future<void> _save() async {
-    final activity = _selected;
-    if (activity == null) return;
+  Future<void> _pickActivity() async {
+    final picked = await pickCompendiumActivity(
+      context,
+      participantId: _prompt!.participantId,
+      title: '¿Qué estabas haciendo?',
+      repository: widget.compendium,
+    );
+    if (picked != null && mounted) setState(() => _activity = picked);
+  }
 
+  bool get _complete => _activity != null && _context != null && _end.isAfter(_start);
+
+  Future<void> _save() async {
+    if (!_complete) return;
     setState(() => _saving = true);
-    final saved = await _repository.answer(widget.promptId, activity, _borg, DateTime.now());
+    final saved = await _repository.answerRandom(
+      widget.promptId,
+      EmaRandomAnswer(
+        start: _start,
+        end: _end,
+        activityCode: _activity!.code,
+        activityDescription: _activity!.description,
+        activityMets: _activity!.mets,
+        context: _context!,
+      ),
+      DateTime.now(),
+    );
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -68,13 +117,18 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Aviso rápido'),
+        title: Text(_prompt?.kind == EmaKind.test ? 'Aviso de prueba' : 'Aviso rápido'),
         backgroundColor: Colors.teal,
         foregroundColor: Colors.white,
       ),
       body: SafeArea(child: _buildBody(context)),
     );
   }
+
+  Widget _question(String text) => Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 8),
+        child: Text(text, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      );
 
   Widget _buildBody(BuildContext context) {
     if (_loading) {
@@ -98,64 +152,69 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
       padding: const EdgeInsets.all(20),
       children: [
         const Text(
-          '¿Qué estás haciendo ahora mismo?',
+          '¿Qué estabas haciendo justo antes de este aviso?',
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
-        const SizedBox(height: 4),
-        Text(
-          'Justo antes de mirar el móvil.',
-          style: TextStyle(color: Colors.grey.shade700),
-        ),
-        const SizedBox(height: 16),
-        for (final activity in EmaActivity.values)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: ChoiceChip(
-              key: ValueKey('ema_${activity.name}'),
-              label: SizedBox(
-                width: double.infinity,
-                child: Text(activity.label, style: const TextStyle(fontSize: 17)),
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-              selected: _selected == activity,
-              onSelected: (_) => setState(() => _selected = activity),
-            ),
-          ),
-        if (_selected != null) ...[
-          const SizedBox(height: 16),
-          const Text(
-            '¿Cuánto esfuerzo te supone? (opcional)',
-            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '0 = ninguno, 10 = máximo',
-            style: TextStyle(color: Colors.grey.shade700),
-          ),
-          const SizedBox(height: 8),
+        const SizedBox(height: 12),
+        if (_recent.isNotEmpty && _activity == null) ...[
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              for (var value = 0; value <= 10; value++)
-                ChoiceChip(
-                  label: Text('$value'),
-                  selected: _borg == value,
-                  onSelected: (on) => setState(() => _borg = on ? value : null),
+              for (final activity in _recent)
+                ActionChip(
+                  avatar: const Icon(Icons.history, size: 18),
+                  label: Text(activity.description),
+                  onPressed: () => setState(() => _activity = activity),
                 ),
             ],
           ),
-          const SizedBox(height: 24),
-          FilledButton(
-            key: const ValueKey('ema_save'),
-            onPressed: _saving ? null : _save,
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.teal,
-              padding: const EdgeInsets.symmetric(vertical: 16),
-            ),
-            child: const Text('Guardar', style: TextStyle(fontSize: 16)),
-          ),
+          const SizedBox(height: 8),
         ],
+        Card(
+          color: _activity == null ? null : Colors.teal.shade50,
+          child: ListTile(
+            key: const ValueKey('ema_pick_activity'),
+            leading: const Icon(Icons.search, color: Colors.teal),
+            title: Text(_activity?.description ?? 'Buscar la actividad'),
+            subtitle: Text(_activity?.heading ?? 'Compendio de actividades físicas'),
+            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+            onTap: _pickActivity,
+          ),
+        ),
+        _question('¿Desde cuándo y hasta cuándo?'),
+        TimeRangeField(
+          start: _start,
+          end: _end,
+          onChanged: (start, end) => setState(() {
+            _start = start;
+            _end = end;
+          }),
+        ),
+        _question('¿En qué contexto?'),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final c in EmaContext.values)
+              ChoiceChip(
+                key: ValueKey('ema_context_${c.name}'),
+                label: Text(c.label),
+                selected: _context == c,
+                onSelected: (_) => setState(() => _context = c),
+              ),
+          ],
+        ),
+        const SizedBox(height: 28),
+        FilledButton(
+          key: const ValueKey('ema_save'),
+          onPressed: _saving || !_complete ? null : _save,
+          style: FilledButton.styleFrom(
+            backgroundColor: Colors.teal,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+          ),
+          child: const Text('Guardar', style: TextStyle(fontSize: 16)),
+        ),
       ],
     );
   }
