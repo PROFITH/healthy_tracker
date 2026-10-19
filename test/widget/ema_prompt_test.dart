@@ -142,10 +142,10 @@ void main() {
     // Elegir la actividad en el buscador del compendio.
     await tester.tap(find.byKey(const ValueKey('ema_pick_activity')));
     await pumpUntil(tester, find.byKey(const ValueKey('compendium_search')));
-    await tester.enterText(find.byKey(const ValueKey('compendium_search')), 'sentado silencio');
+    await tester.enterText(find.byKey(const ValueKey('compendium_search')), 'tranquilo SENTADO');
     await pumpUntil(tester, find.byKey(const ValueKey('compendium_07021')));
     await tester.tap(find.byKey(const ValueKey('compendium_07021')));
-    await pumpUntil(tester, find.text('Estar sentado, en silencio'));
+    await pumpUntil(tester, find.text('Sentado tranquilo, en general'));
     await tester.pump(const Duration(seconds: 1)); // Fin de la animación del buscador.
 
     await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_context_leisure')), 200);

@@ -42,7 +42,7 @@ void main() {
     expect(all, hasLength(csvRows.length - 1));
     expect(all.map((a) => a.code).toSet(), hasLength(all.length), reason: 'códigos únicos');
 
-    final sitting = await repository.search('SILENCIO sentado');
+    final sitting = await repository.search('TRANQUILO sentado');
     expect(sitting, isNotEmpty);
     expect(sitting.every((a) => CompendiumRepository.normalize(a.description).contains('sentado')), isTrue);
 
