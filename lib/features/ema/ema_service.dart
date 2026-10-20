@@ -11,6 +11,7 @@ import 'ema_config.dart';
 import 'ema_prompt.dart';
 import 'ema_repository.dart';
 import 'ema_scheduler.dart';
+import 'morning_watcher.dart';
 
 /// Crea el calendario de avisos de un participante y mantiene programadas
 /// sus notificaciones.
@@ -28,7 +29,7 @@ class EmaService {
 
   /// Sube este número cuando cambie la forma del calendario: los avisos que
   /// aún no han saltado se rehacen con la versión nueva.
-  static const int scheduleVersion = 2;
+  static const int scheduleVersion = 3;
   static const String _versionKey = 'ema_schedule_version';
 
   /// Texto de la notificación de cada tipo de aviso.
@@ -66,71 +67,117 @@ class EmaService {
       final outdated = existing > 0 && (prefs.getInt(_versionKey) ?? 1) < scheduleVersion;
 
       if (existing == 0 || outdated) {
-        // Calendario nuevo desde mañana; si se rehace, desde ahora mismo.
-        var firstDay = DateTime(current.year, current.month, current.day + 1);
-        var days = ema.days;
-        if (outdated) {
-          final upcomingPrompts = await _repository.upcoming(config.participantId, current);
-          final removed = await _repository.deleteUpcoming(config.participantId, current);
-          for (final id in removed) {
-            await _notifications.cancelEmaPrompt(id);
-          }
-          if (upcomingPrompts.isEmpty) {
-            await prefs.setInt(_versionKey, scheduleVersion);
-            return; // El periodo de avisos ya terminó.
-          }
-          final last = upcomingPrompts.last.scheduledTime;
-          firstDay = DateTime(current.year, current.month, current.day);
-          days = DateTime(last.year, last.month, last.day).difference(firstDay).inDays + 1;
-        }
-
-        final schedule = EmaScheduler.generate(
-          config: _withDays(ema, days),
-          firstDay: firstDay,
-          random: random,
-          notBefore: current,
-        );
-        await _repository.insertAll([
-          for (final item in schedule)
-            EmaPrompt(
-              participantId: config.participantId,
-              kind: item.kind,
-              scheduledTime: item.time,
-              expiresTime: item.time.add(Duration(
-                minutes: item.kind == EmaKind.random ? ema.expiryMinutes : ema.fixedExpiryMinutes,
-              )),
-            ),
-        ]);
+        await _build(config, current, random);
         await prefs.setInt(_versionKey, scheduleVersion);
         await _notifications.requestPermissions();
-        debugPrint('EMA: ${schedule.length} avisos generados desde $firstDay.');
       }
 
+      await MorningWatcher.syncFired(_repository);
       await _repository.expireOverdue(current);
-
-      final upcoming = await _repository.upcoming(
-        config.participantId,
-        current,
-        limit: maxPendingNotifications,
-      );
-      for (final prompt in upcoming) {
-        await schedulePrompt(prompt);
-      }
+      await _scheduleUpcoming(config, current);
     } catch (e, stack) {
       debugPrint('EMA: error al programar los avisos: $e\n$stack');
     }
   }
 
+  /// Rehace los avisos que aún no han saltado con una configuración nueva
+  /// (al guardar «Ajustes de avisos»). Si el periodo de avisos ya empezó,
+  /// conserva su primer día; si no, empieza mañana. Con los avisos
+  /// desactivados, solo cancela los pendientes.
+  Future<int> rebuild(AppStudyConfig config, {DateTime? now, Random? random}) async {
+    final current = now ?? DateTime.now();
+    final count = await _build(config, current, random);
+    (await SharedPreferences.getInstance()).setInt(_versionKey, scheduleVersion);
+    if (config.ema.enabled) {
+      await _notifications.requestPermissions();
+      await _scheduleUpcoming(config, current);
+    }
+    return count;
+  }
+
+  /// Borra los avisos futuros y genera los nuevos. Devuelve cuántos crea.
+  Future<int> _build(AppStudyConfig config, DateTime current, Random? random) async {
+    final ema = config.ema;
+    await MorningWatcher.syncFired(_repository);
+    final removed = await _repository.deleteUpcoming(config.participantId, current);
+    for (final id in removed) {
+      await cancelPrompt(id);
+    }
+    if (!ema.enabled) return 0;
+
+    // El periodo empieza el día siguiente al Día 0 y se mantiene al rehacerlo.
+    final started = await _repository.firstScheduledDay(config.participantId);
+    final firstDay = started ?? DateTime(current.year, current.month, current.day + 1);
+
+    final schedule = EmaScheduler.generate(
+      config: ema,
+      firstDay: firstDay,
+      random: random,
+      notBefore: current,
+    );
+    await _repository.insertAll([
+      for (final item in schedule)
+        EmaPrompt(
+          participantId: config.participantId,
+          kind: item.kind,
+          scheduledTime: item.time,
+          expiresTime: item.time.add(Duration(
+            minutes: item.kind == EmaKind.random ? ema.expiryMinutes : ema.fixedExpiryMinutes,
+          )),
+        ),
+    ]);
+    debugPrint('EMA: ${schedule.length} avisos generados desde $firstDay.');
+    return schedule.length;
+  }
+
+  Future<void> _scheduleUpcoming(AppStudyConfig config, DateTime current) async {
+    final upcoming = await _repository.upcoming(
+      config.participantId,
+      current,
+      limit: maxPendingNotifications,
+    );
+    for (final prompt in upcoming) {
+      await schedulePrompt(prompt, config: config.ema);
+    }
+  }
+
   /// Programa la notificación de un aviso. Mismo id → reemplaza la anterior.
-  Future<void> schedulePrompt(EmaPrompt prompt) {
+  /// En Android, el aviso de sueño espera al primer desbloqueo de la mañana
+  /// (si [config] lo tiene activado) y su hora es la de reserva.
+  Future<void> schedulePrompt(EmaPrompt prompt, {EmaConfig? config}) async {
     final text = notificationText(prompt.kind);
-    return _notifications.scheduleEmaPrompt(
+    final expiry = prompt.expiresTime.difference(prompt.scheduledTime);
+    if (prompt.kind == EmaKind.sleep && config != null && config.unlockDetection && MorningWatcher.supported) {
+      final day = prompt.scheduledTime;
+      final watchFrom = DateTime(day.year, day.month, day.day).add(Duration(minutes: config.morningWatchMinute));
+      final watched = watchFrom.isBefore(prompt.scheduledTime) &&
+          await MorningWatcher.schedule(
+            promptId: prompt.id!,
+            watchFrom: watchFrom,
+            fallback: prompt.scheduledTime,
+            expiry: expiry,
+            title: text.title,
+            body: text.body,
+          );
+      if (watched) {
+        // La notificación la publica el código nativo; quita la programada antes.
+        await _notifications.cancelEmaPrompt(prompt.id!);
+        return;
+      }
+    }
+    await _notifications.scheduleEmaPrompt(
       promptId: prompt.id!,
       when: prompt.scheduledTime,
-      expiry: prompt.expiresTime.difference(prompt.scheduledTime),
+      expiry: expiry,
       title: text.title,
       body: text.body,
     );
+  }
+
+  /// Cancela la notificación de un aviso, programada o vigilada.
+  Future<void> cancelPrompt(int promptId) async {
+    await _notifications.cancelEmaPrompt(promptId);
+    await MorningWatcher.cancel(promptId);
   }
 
   /// Crea un aviso aleatorio de prueba que salta dentro de [delay]. No se
@@ -142,7 +189,7 @@ class EmaService {
         participantId: config.participantId,
         kind: EmaKind.test,
         scheduledTime: when,
-        expiresTime: when.add(Duration(minutes: config.ema.enabled ? config.ema.expiryMinutes : 30)),
+        expiresTime: when.add(Duration(minutes: config.ema.expiryMinutes)),
       ),
     ]))
         .single;
@@ -150,19 +197,31 @@ class EmaService {
     return prompt;
   }
 
-  static EmaConfig _withDays(EmaConfig c, int days) => EmaConfig(
-        enabled: c.enabled,
-        promptsPerDay: c.promptsPerDay,
-        startHour: c.startHour,
-        endHour: c.endHour,
-        mealMinute: c.mealMinute,
-        exerciseMinute: c.exerciseMinute,
-        minGapMinutes: c.minGapMinutes,
-        days: days,
-        expiryMinutes: c.expiryMinutes,
-        fixedExpiryMinutes: c.fixedExpiryMinutes,
-        recallMinutes: c.recallMinutes,
-      );
+  /// Prueba del aviso al desbloquear: un aviso de prueba que espera al
+  /// siguiente desbloqueo a partir de dentro de 20 s, o salta a los 5 min.
+  Future<EmaPrompt> scheduleUnlockTest(AppStudyConfig config) async {
+    final now = DateTime.now();
+    final fallback = now.add(const Duration(minutes: 5));
+    final prompt = (await _repository.insertAll([
+      EmaPrompt(
+        participantId: config.participantId,
+        kind: EmaKind.test,
+        scheduledTime: fallback,
+        expiresTime: fallback.add(Duration(minutes: config.ema.expiryMinutes)),
+      ),
+    ]))
+        .single;
+    final watched = await MorningWatcher.schedule(
+      promptId: prompt.id!,
+      watchFrom: now.add(const Duration(seconds: 20)),
+      fallback: fallback,
+      expiry: Duration(minutes: config.ema.expiryMinutes),
+      title: 'Prueba: aviso al desbloquear',
+      body: 'Si ves esto justo al desbloquear, el aviso de sueño funcionará.',
+    );
+    if (!watched) throw StateError('El teléfono no permite vigilar el desbloqueo.');
+    return prompt;
+  }
 
   /// Extrae el id del aviso de un payload `ema:<id>`.
   static int? promptIdFromPayload(String? payload) {

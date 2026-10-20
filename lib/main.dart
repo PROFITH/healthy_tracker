@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_config.dart';
 import 'core/services/notification_service.dart';
+import 'features/ema/ema_config.dart';
 import 'features/ema/ema_router.dart';
 import 'features/ema/ema_service.dart';
+import 'features/ema/morning_watcher.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
 
@@ -29,7 +31,7 @@ void main() async {
   AppStudyConfig? initialConfig;
   if (savedConfigJson != null && savedConfigJson.isNotEmpty) {
     try {
-      initialConfig = AppStudyConfig.fromJson(savedConfigJson);
+      initialConfig = AppStudyConfig.fromJson(savedConfigJson).withEma(await EmaConfig.load());
     } catch (e) {
       initialConfig = null; // Si el JSON estuviera corrupto, pedirá login de nuevo
     }
@@ -39,7 +41,9 @@ void main() async {
   String? launchPayload;
   try {
     await NotificationService().init(onPayload: _openEmaPrompt);
-    launchPayload = await NotificationService().launchPayload();
+    // El aviso de sueño al desbloquear lo publica el código nativo (Android).
+    MorningWatcher.init(onPayload: _openEmaPrompt);
+    launchPayload = await NotificationService().launchPayload() ?? await MorningWatcher.launchPayload();
   } catch (e) {
     debugPrint('No se pudieron inicializar las notificaciones: $e');
   }

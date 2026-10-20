@@ -15,7 +15,7 @@ class AppStudyConfig {
   final List<String> assignedActivities;
   final List<String> prefilledMeals;
 
-  /// Avisos aleatorios (EMA); desactivados si REDCap no los configura.
+  /// Avisos (EMA). Se configuran en la app (`EmaConfig.load`), no en REDCap.
   final EmaConfig ema;
 
   AppStudyConfig({
@@ -104,7 +104,6 @@ class AppStudyConfig {
       nonWearDevices: devices,
       assignedActivities: activities,
       prefilledMeals: meals,
-      ema: EmaConfig.fromRedcapJson(json),
     );
   }
 
@@ -127,6 +126,21 @@ class AppStudyConfig {
       ],
     );
   }
+
+  /// La misma configuración con otros ajustes de avisos.
+  AppStudyConfig withEma(EmaConfig ema) => AppStudyConfig(
+        participantId: participantId,
+        proyectoMadre: proyectoMadre,
+        idProyectoMadre: idProyectoMadre,
+        enableNonWear: enableNonWear,
+        enableGenericActivity: enableGenericActivity,
+        enableEating: enableEating,
+        enableSleeping: enableSleeping,
+        nonWearDevices: nonWearDevices,
+        assignedActivities: assignedActivities,
+        prefilledMeals: prefilledMeals,
+        ema: ema,
+      );
 
   // --- MÉTODOS DE SERIALIZACIÓN LOCAL ---
 

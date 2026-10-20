@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:healthy_tracker/core/database/database_helper.dart';
 import 'package:healthy_tracker/core/network/redcap_service.dart';
+import 'package:healthy_tracker/core/constants/app_config.dart';
+import 'package:healthy_tracker/features/ema/ema_config.dart';
 import 'package:healthy_tracker/features/ema/ema_prompt.dart';
 import 'package:healthy_tracker/features/ema/ema_prompt_screen.dart';
 import 'package:healthy_tracker/features/ema/ema_repository.dart';
+import 'package:healthy_tracker/features/ema/ema_settings_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -42,15 +46,28 @@ void main() {
   }
 
   EmaRandomAnswer answerAt(DateTime end) => EmaRandomAnswer(
-        start: end.subtract(const Duration(minutes: 30)),
-        end: end,
-        activityCode: '12150',
-        activityDescription: 'Correr',
-        activityMets: 8.0,
-        context: EmaContext.exercise,
-      );
+    start: end.subtract(const Duration(minutes: 30)),
+    end: end,
+    activityCode: '12150',
+    activityDescription: 'Correr',
+    activityMets: 8.0,
+    context: EmaContext.exercise,
+  );
 
   group('EmaRepository', () {
+    test('el aviso de sueño que saltó al desbloquear conserva su plazo desde la hora real', () async {
+      final day = DateTime.now().add(const Duration(days: 1));
+      final at8 = DateTime(day.year, day.month, day.day, 8);
+      final sleep = await insertPrompt(at8, expiryMinutes: 180, kind: EmaKind.sleep);
+      expect(await repository.firstScheduledDay(participant), DateTime(day.year, day.month, day.day));
+
+      final unlocked = at8.subtract(const Duration(minutes: 95));
+      await repository.moveFired(sleep.id!, unlocked);
+      final moved = (await repository.getById(sleep.id!))!;
+      expect(moved.scheduledTime, unlocked);
+      expect(moved.expiresTime, unlocked.add(const Duration(minutes: 180)));
+    });
+
     test('solo acepta respuestas dentro del plazo y caduca las demás', () async {
       final now = DateTime.now();
       final open = await insertPrompt(now.subtract(const Duration(minutes: 5)));
@@ -74,7 +91,11 @@ void main() {
 
     test('guardar el registro de sueño cierra el aviso de sueño abierto', () async {
       final now = DateTime.now();
-      final sleep = await insertPrompt(now.subtract(const Duration(minutes: 10)), kind: EmaKind.sleep, expiryMinutes: 180);
+      final sleep = await insertPrompt(
+        now.subtract(const Duration(minutes: 10)),
+        kind: EmaKind.sleep,
+        expiryMinutes: 180,
+      );
       await insertPrompt(now.subtract(const Duration(minutes: 5)));
 
       expect(await repository.completeForForm(participant, EmaKind.meal, now), isFalse);
@@ -165,5 +186,60 @@ void main() {
     expect(saved.context, EmaContext.leisure);
     expect(saved.recallEnd!.difference(saved.recallStart!).inMinutes, 20);
     expect(saved.openedTime, isNotNull);
+  });
+
+  testWidgets('Ajustes de avisos: cambia el total y las comidas y guarda en el teléfono', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    AppStudyConfig? saved;
+    final config = AppStudyConfig(
+      participantId: participant,
+      enableNonWear: true,
+      enableGenericActivity: true,
+      enableEating: true,
+      enableSleeping: true,
+      nonWearDevices: const ['Muñeca'],
+      assignedActivities: const [],
+      prefilledMeals: const [],
+      ema: const EmaConfig(),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: EmaSettingsScreen(config: config, onSaved: (c) async => saved = c),
+      ),
+    );
+
+    String summary() => tester.widget<Text>(find.byKey(const ValueKey('ema_settings_summary'))).data!;
+    expect(
+      summary(),
+      contains('08:00 sueño · 13:00 comida · 20:00 ejercicio · 21:00 comida · 23:00 último y 1 al azar'),
+    );
+
+    await tester.tap(find.byKey(const ValueKey('ema_settings_total_plus')));
+    await tester.pump();
+    expect(summary(), contains('y 2 al azar'));
+
+    // Quitar la comida de las 21:00 también quita un aviso del total.
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_settings_meal_1')), 200);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('ema_settings_meal_1')),
+        matching: find.byIcon(Icons.delete_outline),
+      ),
+    );
+    await tester.pump();
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_settings_summary')), -200);
+    expect(summary(), contains('y 2 al azar'));
+    expect(summary(), isNot(contains('21:00')));
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_settings_save')), 200);
+    await tester.tap(find.byKey(const ValueKey('ema_settings_save')));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await tester.pump();
+
+    expect(saved!.ema.totalPerDay, 6);
+    expect(saved!.ema.mealMinutes, [13 * 60]);
+    await tester.runAsync(() async {
+      expect((await EmaConfig.load()).toMap(), saved!.ema.toMap());
+    });
   });
 }

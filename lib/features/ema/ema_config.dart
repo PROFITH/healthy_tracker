@@ -1,47 +1,68 @@
 // lib/features/ema/ema_config.dart
 
-/// Configuración de los avisos (EMA) leída del Día 0 de REDCap.
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Configuración de los avisos (EMA). Se ajusta en la propia app («Ajustes
+/// de avisos» en el menú de la pantalla principal) y se guarda en el
+/// teléfono; ya no se lee de REDCap.
 ///
-/// Cada día hay tres avisos a hora fija (sueño a `startHour`, comida a
-/// `mealMinute` y ejercicio a `exerciseMinute`) y `promptsPerDay` avisos al
-/// azar entre `startHour` y `endHour`.
-///
-/// Todos los campos son opcionales en REDCap: si `enable_ema` no existe o
-/// vale 0, los avisos quedan desactivados y la app funciona como antes.
+/// Cada día hay `totalPerDay` avisos:
+/// - el primero, de sueño, al primer desbloqueo del móvil entre
+///   `morningWatchMinute` y `firstMinute` (Android); si el participante no
+///   lo mira antes, salta a `firstMinute`. En iOS salta siempre a
+///   `firstMinute`;
+/// - uno de comida a cada hora de `mealMinutes`;
+/// - uno de ejercicio a `exerciseMinute`;
+/// - el último, del tipo «¿qué estabas haciendo?», a `lastMinute`;
+/// - el resto, del mismo tipo, al azar entre el primero y el último.
 class EmaConfig {
   final bool enabled;
 
-  /// Avisos aleatorios por día (además de los tres fijos).
-  final int promptsPerDay;
+  /// Avisos por día, contando los fijos (sueño, comidas, ejercicio y último).
+  final int totalPerDay;
 
-  /// Hora del aviso de sueño, que abre también la franja de los aleatorios.
-  final int startHour;
-  final int endHour;
+  /// Hora del aviso de sueño si el participante no ha mirado antes el móvil,
+  /// en minutos desde medianoche (08:00 = 480).
+  final int firstMinute;
 
-  /// Hora del aviso de comida, en minutos desde medianoche (15:00 = 900).
-  final int mealMinute;
+  /// Hora del último aviso del día (23:00 = 1380).
+  final int lastMinute;
 
-  /// Hora del aviso de ejercicio, en minutos desde medianoche (20:00 = 1200).
+  /// Horas de los avisos de comida (13:00 y 21:00).
+  final List<int> mealMinutes;
+
+  /// Hora del aviso de ejercicio (20:00 = 1200).
   final int exerciseMinute;
+
+  /// Lanzar el aviso de sueño al primer desbloqueo de la mañana (Android).
+  final bool unlockDetection;
+
+  /// Desde qué hora cuenta un desbloqueo como «primero de la mañana».
+  final int morningWatchMinute;
+
   final int minGapMinutes;
   final int days;
 
-  /// Minutos para contestar un aviso aleatorio.
+  /// Minutos para contestar un aviso aleatorio (y el último del día).
   final int expiryMinutes;
 
-  /// Minutos para contestar los avisos fijos (sueño, comida y ejercicio).
+  /// Minutos para contestar los avisos de sueño, comida y ejercicio.
   final int fixedExpiryMinutes;
 
   /// Periodo previo que proponen los avisos aleatorios ("antes de este aviso").
   final int recallMinutes;
 
   const EmaConfig({
-    required this.enabled,
-    this.promptsPerDay = 6,
-    this.startHour = 8,
-    this.endHour = 22,
-    this.mealMinute = 15 * 60,
+    this.enabled = true,
+    this.totalPerDay = 6,
+    this.firstMinute = 8 * 60,
+    this.lastMinute = 23 * 60,
+    this.mealMinutes = const [13 * 60, 21 * 60],
     this.exerciseMinute = 20 * 60,
+    this.unlockDetection = true,
+    this.morningWatchMinute = 5 * 60,
     this.minGapMinutes = 45,
     this.days = 7,
     this.expiryMinutes = 30,
@@ -50,6 +71,22 @@ class EmaConfig {
   });
 
   const EmaConfig.disabled() : this(enabled: false);
+
+  /// Avisos fijos de cada día, en minutos desde medianoche. Si dos coinciden
+  /// a la misma hora, se queda el primero de la lista (sueño, comida,
+  /// ejercicio, último).
+  Map<int, FixedPromptKind> get fixedPrompts {
+    final fixed = <int, FixedPromptKind>{firstMinute: FixedPromptKind.sleep};
+    for (final minute in mealMinutes) {
+      if (minute > firstMinute) fixed.putIfAbsent(minute, () => FixedPromptKind.meal);
+    }
+    if (exerciseMinute > firstMinute) fixed.putIfAbsent(exerciseMinute, () => FixedPromptKind.exercise);
+    if (lastMinute > firstMinute) fixed.putIfAbsent(lastMinute, () => FixedPromptKind.last);
+    return fixed;
+  }
+
+  /// Avisos aleatorios por día: el total menos los fijos.
+  int get randomPerDay => (totalPerDay - fixedPrompts.length).clamp(0, 30);
 
   /// Lee una hora "HH:MM" (o solo "HH") y la devuelve en minutos.
   static int? parseClock(Object? raw) {
@@ -65,67 +102,99 @@ class EmaConfig {
   static String formatClock(int minutes) =>
       '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
 
-  factory EmaConfig.fromRedcapJson(Map<String, dynamic> json) {
-    int readInt(String key, int fallback, {int min = 0, int max = 1 << 30}) {
-      final value = int.tryParse(json[key]?.toString().trim() ?? '');
-      if (value == null) return fallback;
-      return value.clamp(min, max);
-    }
+  EmaConfig copyWith({
+    bool? enabled,
+    int? totalPerDay,
+    int? firstMinute,
+    int? lastMinute,
+    List<int>? mealMinutes,
+    int? exerciseMinute,
+    bool? unlockDetection,
+    int? morningWatchMinute,
+    int? minGapMinutes,
+    int? days,
+    int? expiryMinutes,
+    int? fixedExpiryMinutes,
+    int? recallMinutes,
+  }) => EmaConfig(
+    enabled: enabled ?? this.enabled,
+    totalPerDay: totalPerDay ?? this.totalPerDay,
+    firstMinute: firstMinute ?? this.firstMinute,
+    lastMinute: lastMinute ?? this.lastMinute,
+    mealMinutes: mealMinutes ?? this.mealMinutes,
+    exerciseMinute: exerciseMinute ?? this.exerciseMinute,
+    unlockDetection: unlockDetection ?? this.unlockDetection,
+    morningWatchMinute: morningWatchMinute ?? this.morningWatchMinute,
+    minGapMinutes: minGapMinutes ?? this.minGapMinutes,
+    days: days ?? this.days,
+    expiryMinutes: expiryMinutes ?? this.expiryMinutes,
+    fixedExpiryMinutes: fixedExpiryMinutes ?? this.fixedExpiryMinutes,
+    recallMinutes: recallMinutes ?? this.recallMinutes,
+  );
 
-    final enabledRaw = json['enable_ema']?.toString().trim().toLowerCase();
-    final enabled = enabledRaw == '1' || enabledRaw == 'true';
-
-    var startHour = readInt('ema_start_hour', 8, max: 23);
-    var endHour = readInt('ema_end_hour', 22, min: 1, max: 24);
-    if (endHour <= startHour) {
-      startHour = 8;
-      endHour = 22;
-    }
-
-    return EmaConfig(
-      enabled: enabled,
-      promptsPerDay: readInt('ema_prompts_per_day', 6, max: 20),
-      startHour: startHour,
-      endHour: endHour,
-      mealMinute: parseClock(json['ema_meal_time']) ?? 15 * 60,
-      exerciseMinute: parseClock(json['ema_exercise_time']) ?? 20 * 60,
-      minGapMinutes: readInt('ema_min_gap_min', 45, max: 240),
-      days: readInt('ema_days', 7, min: 1, max: 14),
-      expiryMinutes: readInt('ema_expiry_min', 30, min: 5, max: 120),
-      fixedExpiryMinutes: readInt('ema_fixed_expiry_min', 180, min: 15, max: 720),
-      recallMinutes: readInt('ema_recall_min', 30, min: 5, max: 240),
-    );
-  }
+  /// Problemas que impiden guardar la configuración (vacío si es válida).
+  List<String> validate() => [
+    if (lastMinute <= firstMinute) 'El último aviso debe ser posterior al primero.',
+    if (morningWatchMinute >= firstMinute) 'La vigilancia del desbloqueo debe empezar antes del primer aviso.',
+    if (totalPerDay < fixedPrompts.length)
+      'Hay ${fixedPrompts.length} avisos a hora fija: el total por día no puede ser menor.',
+    for (final m in [...mealMinutes, exerciseMinute])
+      if (m <= firstMinute || m > lastMinute)
+        'El aviso de las ${formatClock(m)} queda fuera de la franja ${formatClock(firstMinute)}-${formatClock(lastMinute)}.',
+  ];
 
   Map<String, dynamic> toMap() => {
-        'enabled': enabled,
-        'promptsPerDay': promptsPerDay,
-        'startHour': startHour,
-        'endHour': endHour,
-        'mealMinute': mealMinute,
-        'exerciseMinute': exerciseMinute,
-        'minGapMinutes': minGapMinutes,
-        'days': days,
-        'expiryMinutes': expiryMinutes,
-        'fixedExpiryMinutes': fixedExpiryMinutes,
-        'recallMinutes': recallMinutes,
-      };
+    'enabled': enabled,
+    'totalPerDay': totalPerDay,
+    'firstMinute': firstMinute,
+    'lastMinute': lastMinute,
+    'mealMinutes': mealMinutes,
+    'exerciseMinute': exerciseMinute,
+    'unlockDetection': unlockDetection,
+    'morningWatchMinute': morningWatchMinute,
+    'minGapMinutes': minGapMinutes,
+    'days': days,
+    'expiryMinutes': expiryMinutes,
+    'fixedExpiryMinutes': fixedExpiryMinutes,
+    'recallMinutes': recallMinutes,
+  };
 
   factory EmaConfig.fromMap(Map<String, dynamic>? map) {
-    if (map == null) return const EmaConfig.disabled();
+    const d = EmaConfig();
+    if (map == null) return d;
     int read(String key, int fallback) => (map[key] as num?)?.toInt() ?? fallback;
     return EmaConfig(
-      enabled: map['enabled'] == true,
-      promptsPerDay: read('promptsPerDay', 6),
-      startHour: read('startHour', 8),
-      endHour: read('endHour', 22),
-      mealMinute: read('mealMinute', 15 * 60),
-      exerciseMinute: read('exerciseMinute', 20 * 60),
-      minGapMinutes: read('minGapMinutes', 45),
-      days: read('days', 7),
-      expiryMinutes: read('expiryMinutes', 30),
-      fixedExpiryMinutes: read('fixedExpiryMinutes', 180),
-      recallMinutes: read('recallMinutes', 30),
+      enabled: map['enabled'] as bool? ?? d.enabled,
+      totalPerDay: read('totalPerDay', d.totalPerDay),
+      firstMinute: read('firstMinute', d.firstMinute),
+      lastMinute: read('lastMinute', d.lastMinute),
+      mealMinutes: map['mealMinutes'] is List
+          ? [for (final m in map['mealMinutes'] as List) (m as num).toInt()]
+          : d.mealMinutes,
+      exerciseMinute: read('exerciseMinute', d.exerciseMinute),
+      unlockDetection: map['unlockDetection'] as bool? ?? d.unlockDetection,
+      morningWatchMinute: read('morningWatchMinute', d.morningWatchMinute),
+      minGapMinutes: read('minGapMinutes', d.minGapMinutes),
+      days: read('days', d.days),
+      expiryMinutes: read('expiryMinutes', d.expiryMinutes),
+      fixedExpiryMinutes: read('fixedExpiryMinutes', d.fixedExpiryMinutes),
+      recallMinutes: read('recallMinutes', d.recallMinutes),
     );
   }
+
+  /// Configuración guardada en el teléfono, o la de por defecto.
+  static Future<EmaConfig> load() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString(_prefsKey);
+      if (raw != null) return EmaConfig.fromMap(Map<String, dynamic>.from(jsonDecode(raw) as Map));
+    } catch (_) {}
+    return const EmaConfig();
+  }
+
+  Future<void> save() async => (await SharedPreferences.getInstance()).setString(_prefsKey, jsonEncode(toMap()));
+
+  static const String _prefsKey = 'ema_settings';
 }
+
+/// Tipo de cada aviso a hora fija.
+enum FixedPromptKind { sleep, meal, exercise, last }

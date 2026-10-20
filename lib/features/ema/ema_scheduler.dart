@@ -14,16 +14,20 @@ class ScheduledEma {
 
 /// Genera el calendario de avisos.
 ///
-/// Cada día lleva tres avisos fijos: sueño a `startHour`, comida a
-/// `mealMinute` y ejercicio a `exerciseMinute`. Los avisos fijos parten la
-/// franja [startHour, endHour) en tramos; los `promptsPerDay` avisos
-/// aleatorios se reparten entre los tramos según su duración, y dentro de
-/// cada tramo se dividen en bloques iguales con un aviso al azar por bloque
-/// (muestreo estratificado). Los aleatorios quedan al menos `minGapMinutes`
-/// después de un aviso fijo, y a `minGapMinutes / 2` del borde de su bloque,
-/// así que dos aleatorios seguidos nunca quedan a menos de `minGapMinutes`.
-/// Si los bloques son demasiado cortos, el margen se reduce para que siga
-/// habiendo un aviso por bloque.
+/// Cada día lleva los avisos fijos de [EmaConfig.fixedPrompts]: sueño a
+/// `firstMinute`, comidas, ejercicio y el último a `lastMinute` (este, del
+/// tipo aleatorio). Los avisos fijos parten la franja [firstMinute,
+/// lastMinute] en tramos; los `randomPerDay` avisos aleatorios se reparten
+/// entre los tramos según su duración, y dentro de cada tramo se dividen en
+/// bloques iguales con un aviso al azar por bloque (muestreo estratificado).
+/// Los aleatorios quedan al menos `minGapMinutes` después y antes de un aviso
+/// fijo, y a `minGapMinutes / 2` del borde de su bloque, así que dos avisos
+/// seguidos nunca quedan a menos de `minGapMinutes`. Si los bloques son
+/// demasiado cortos, el margen se reduce para que siga habiendo un aviso por
+/// bloque.
+///
+/// La hora del aviso de sueño es la de reserva: en Android salta antes si el
+/// participante desbloquea el móvil (ver `MorningWatcher`).
 class EmaScheduler {
   static List<ScheduledEma> generate({
     required EmaConfig config,
@@ -32,19 +36,24 @@ class EmaScheduler {
     DateTime? notBefore,
   }) {
     final rng = random ?? Random();
-    final windowStart = config.startHour * 60;
-    final windowEnd = config.endHour * 60;
+    final fixed = {
+      for (final entry in config.fixedPrompts.entries)
+        if (entry.key < 24 * 60)
+          entry.key: switch (entry.value) {
+            FixedPromptKind.sleep => EmaKind.sleep,
+            FixedPromptKind.meal => EmaKind.meal,
+            FixedPromptKind.exercise => EmaKind.exercise,
+            FixedPromptKind.last => EmaKind.random,
+          },
+    };
 
-    // Avisos fijos en minutos desde medianoche.
-    final fixed = <int, EmaKind>{windowStart: EmaKind.sleep};
-    for (final entry in {
-      config.mealMinute: EmaKind.meal,
-      config.exerciseMinute: EmaKind.exercise,
-    }.entries) {
-      if (entry.key > windowStart && entry.key < 24 * 60) fixed[entry.key] = entry.value;
-    }
-
-    final randomMinutes = _randomMinutes(config, fixed.keys.toList()..sort(), windowStart, windowEnd, rng);
+    final randomMinutes = _randomMinutes(
+      config,
+      fixed.keys.toList()..sort(),
+      config.firstMinute,
+      min(config.lastMinute, 24 * 60),
+      rng,
+    );
 
     final prompts = <ScheduledEma>[];
     for (var day = 0; day < config.days; day++) {
@@ -77,25 +86,27 @@ class EmaScheduler {
     Random rng,
   ) {
     // Tramos entre avisos fijos dentro de la franja de los aleatorios.
-    final cuts = [...fixedSorted.where((m) => m < windowEnd), windowEnd];
+    final cuts = {...fixedSorted.where((m) => m >= windowStart && m < windowEnd), windowStart, windowEnd}.toList()
+      ..sort();
+    final fixedSet = fixedSorted.toSet();
     final segments = <({int from, int to, bool fixedEnd})>[];
     for (var i = 0; i < cuts.length - 1; i++) {
       if (cuts[i + 1] > cuts[i]) {
-        segments.add((from: cuts[i], to: cuts[i + 1], fixedEnd: i + 1 < cuts.length - 1));
+        segments.add((from: cuts[i], to: cuts[i + 1], fixedEnd: fixedSet.contains(cuts[i + 1])));
       }
     }
 
     // Reparto proporcional a la duración (método del mayor resto).
     final total = segments.fold<int>(0, (sum, s) => sum + (s.to - s.from));
     final counts = List<int>.filled(segments.length, 0);
-    if (total > 0 && config.promptsPerDay > 0) {
-      final exact = [for (final s in segments) config.promptsPerDay * (s.to - s.from) / total];
+    if (total > 0 && config.randomPerDay > 0) {
+      final exact = [for (final s in segments) config.randomPerDay * (s.to - s.from) / total];
       for (var i = 0; i < segments.length; i++) {
         counts[i] = exact[i].floor();
       }
       final order = List<int>.generate(segments.length, (i) => i)
         ..sort((a, b) => (exact[b] - counts[b]).compareTo(exact[a] - counts[a]));
-      var left = config.promptsPerDay - counts.fold<int>(0, (a, b) => a + b);
+      var left = config.randomPerDay - counts.fold<int>(0, (a, b) => a + b);
       for (final i in order) {
         if (left == 0) break;
         counts[i]++;

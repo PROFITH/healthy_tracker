@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_config.dart';
 import '../../core/services/notification_service.dart';
 import 'ema_service.dart';
+import 'morning_watcher.dart';
 
 /// «Comprobar avisos»: estado de los permisos, avisos programados y dos
 /// pruebas (una notificación ahora y un aviso real dentro de un minuto).
@@ -21,6 +22,7 @@ class NotificationCheckScreen extends StatefulWidget {
 class _NotificationCheckScreenState extends State<NotificationCheckScreen> {
   final NotificationService _notifications = NotificationService();
   NotificationDiagnostics? _diag;
+  int _morningPending = 0;
   String? _message;
 
   @override
@@ -32,7 +34,13 @@ class _NotificationCheckScreenState extends State<NotificationCheckScreen> {
   Future<void> _refresh() async {
     try {
       final diag = await _notifications.diagnostics();
-      if (mounted) setState(() => _diag = diag);
+      final morning = (await MorningWatcher.pending()).length;
+      if (mounted) {
+        setState(() {
+          _diag = diag;
+          _morningPending = morning;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => _message = 'No se pudo leer el estado: $e');
     }
@@ -89,10 +97,21 @@ class _NotificationCheckScreenState extends State<NotificationCheckScreen> {
             ),
             ListTile(
               leading: const Icon(Icons.schedule, color: Colors.teal),
-              title: Text('Avisos programados en el teléfono: ${d.pendingCount}'),
+              title: Text('Avisos programados en el teléfono: ${d.pendingCount + _morningPending}'),
               subtitle: widget.config.ema.enabled
                   ? null
-                  : const Text('Los avisos están desactivados para este participante en REDCap.'),
+                  : const Text('Los avisos están desactivados en «Ajustes de avisos».'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.lock_open, color: Colors.teal),
+              title: const Text('Aviso de sueño al primer desbloqueo'),
+              subtitle: Text(
+                !MorningWatcher.supported
+                    ? 'No disponible en este teléfono: el aviso de sueño salta a su hora.'
+                    : widget.config.ema.unlockDetection
+                        ? 'Activo. Avisos de sueño esperando al desbloqueo: $_morningPending.'
+                        : 'Desactivado en «Ajustes de avisos»: el aviso de sueño salta a su hora.',
+              ),
             ),
             if (d.lastError != null)
               ListTile(
@@ -120,6 +139,18 @@ class _NotificationCheckScreenState extends State<NotificationCheckScreen> {
             icon: const Icon(Icons.timer),
             label: const Text('Aviso de prueba dentro de 1 minuto'),
           ),
+          if (MorningWatcher.supported) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => _run(
+                () => EmaService().scheduleUnlockTest(widget.config),
+                'Bloquea el teléfono, espera 30 segundos y desbloquéalo: el aviso debe llegar al desbloquear '
+                '(o a los 5 minutos si no lo desbloqueas). No se envía a REDCap.',
+              ),
+              icon: const Icon(Icons.lock_open),
+              label: const Text('Prueba del aviso al desbloquear'),
+            ),
+          ],
           if (_message != null) ...[
             const SizedBox(height: 16),
             Text(_message!, style: const TextStyle(fontSize: 15)),

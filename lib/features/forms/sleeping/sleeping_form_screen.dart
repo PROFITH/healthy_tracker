@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../../core/database/database_helper.dart';
 import '../../ema/ema_prompt.dart';
 import '../../ema/ema_repository.dart';
+import '../../ema/morning_watcher.dart';
 
 class SleepingFormScreen extends StatefulWidget {
   final String participantId;
@@ -117,6 +118,7 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> {
       };
 
       await DatabaseHelper.instance.insertSleepingLog(logData);
+      await MorningWatcher.syncFired(EmaRepository());
       await EmaRepository().completeForForm(
         widget.participantId,
         EmaKind.sleep,

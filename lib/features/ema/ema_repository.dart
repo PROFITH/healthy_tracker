@@ -148,6 +148,40 @@ class EmaRepository {
     );
   }
 
+  /// Día del primer aviso del participante (sin contar las pruebas), o null.
+  Future<DateTime?> firstScheduledDay(String participantId) async {
+    final db = await _db;
+    final rows = await db.query(
+      'ema_prompts',
+      columns: ['MIN(scheduled_time) AS first'],
+      where: "participant_id = ? AND kind != 'test'",
+      whereArgs: [participantId],
+    );
+    final first = rows.isEmpty ? null : rows.first['first'] as String?;
+    if (first == null) return null;
+    final t = DateTime.parse(first);
+    return DateTime(t.year, t.month, t.day);
+  }
+
+  /// El aviso [id] saltó en [fired] (antes de su hora, al desbloquear el
+  /// móvil): mueve su hora y su caducidad, que conserva la misma duración.
+  /// También si ya caducó o se contestó, para que REDCap reciba la hora real.
+  Future<void> moveFired(int id, DateTime fired) async {
+    final prompt = await getById(id);
+    if (prompt == null) return;
+    final window = prompt.expiresTime.difference(prompt.scheduledTime);
+    final db = await _db;
+    await db.update(
+      'ema_prompts',
+      {
+        'scheduled_time': fired.toIso8601String(),
+        'expires_time': fired.add(window).toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   /// Borra los avisos que aún no han saltado (para rehacer el calendario).
   /// Devuelve sus ids, para cancelar sus notificaciones.
   Future<List<int>> deleteUpcoming(String participantId, DateTime now) async {

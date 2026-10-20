@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../database/database_helper.dart';
 import '../../features/ema/ema_prompt.dart';
 import '../../features/ema/ema_repository.dart';
+import '../../features/ema/morning_watcher.dart';
 import '../../features/onboarding/models/participant_config.dart';
 
 class RedCapService {
@@ -145,6 +146,9 @@ class RedCapService {
     int syncedGeneric = 0;
     int syncedSleeping = 0;
     int syncedEating = 0;
+
+    // Hora real del aviso de sueño (desbloqueo) antes de enviar los avisos.
+    await MorningWatcher.syncFired(EmaRepository());
 
     // Los avisos aleatorios van en un envío aparte: si al proyecto REDCap aún
     // le faltan sus campos, el resto de registros se sincroniza igual.

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'ema_prompt.dart';
 import 'ema_router.dart';
 import 'ema_repository.dart';
+import 'morning_watcher.dart';
 
 /// Tarjetas en la pantalla principal con los avisos por contestar, por si el
 /// participante abre la app sin pulsar la notificación.
@@ -46,6 +47,7 @@ class _EmaBannerState extends State<EmaBanner> with WidgetsBindingObserver {
   }
 
   Future<void> _refresh() async {
+    await MorningWatcher.syncFired(_repository);
     final prompts = await _repository.openPrompts(widget.participantId, DateTime.now());
     if (mounted) setState(() => _open = prompts);
   }

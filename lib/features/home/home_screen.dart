@@ -8,6 +8,8 @@ import '../forms/sleeping/sleeping_form_screen.dart';
 import '../forms/generic/generic_form_screen.dart';
 import '../forms/non_wear/non_wear_form_screen.dart';
 import '../ema/ema_banner.dart';
+import '../ema/ema_config.dart';
+import '../ema/ema_settings_screen.dart';
 import '../ema/notification_check_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -50,10 +52,23 @@ class HomeScreen extends StatelessWidget {
             },
           ),
           PopupMenuButton<String>(
-            onSelected: (_) => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => NotificationCheckScreen(config: config)),
-            ),
+            onSelected: (value) async {
+              final navigator = Navigator.of(context);
+              if (value == 'check') {
+                navigator.push(MaterialPageRoute(builder: (_) => NotificationCheckScreen(config: config)));
+                return;
+              }
+              final saved = await navigator.push<EmaConfig>(
+                MaterialPageRoute(builder: (_) => EmaSettingsScreen(config: config)),
+              );
+              if (saved != null) {
+                navigator.pushReplacement(
+                  MaterialPageRoute(builder: (_) => HomeScreen(config: config.withEma(saved))),
+                );
+              }
+            },
             itemBuilder: (_) => const [
+              PopupMenuItem(value: 'settings', child: Text('Ajustes de avisos')),
               PopupMenuItem(value: 'check', child: Text('Comprobar avisos')),
             ],
           ),
@@ -105,7 +120,6 @@ class HomeScreen extends StatelessWidget {
                     MaterialPageRoute(
                       builder: (context) => GenericFormScreen(
                         participantId: config.participantId,
-                        assignedActivities: config.assignedActivities,
                       ),
                     ),
                   );

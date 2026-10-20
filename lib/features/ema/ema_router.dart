@@ -1,15 +1,15 @@
 // lib/features/ema/ema_router.dart
 
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../core/constants/app_config.dart';
 import '../forms/eating/eating_form_screen.dart';
 import '../forms/sleeping/sleeping_form_screen.dart';
+import 'ema_config.dart';
 import 'ema_prompt.dart';
 import 'ema_prompt_screen.dart';
 import 'ema_repository.dart';
 import 'exercise_prompt_screen.dart';
+import 'morning_watcher.dart';
 
 /// Abre la pantalla que corresponde a un aviso: el registro de sueño, el de
 /// comida, la pregunta de ejercicio o el aviso aleatorio.
@@ -20,6 +20,8 @@ Future<void> openEmaPrompt(
   EmaRepository? repository,
 }) async {
   recallMinutes ??= await _savedRecallMinutes();
+  // El aviso de sueño puede haber saltado antes de su hora (desbloqueo).
+  await MorningWatcher.syncFired(repository ?? EmaRepository());
   final prompt = await (repository ?? EmaRepository()).getById(promptId);
   if (prompt == null) return;
 
@@ -37,9 +39,5 @@ Future<void> openEmaPrompt(
 
 /// Periodo previo configurado para el participante (30 min si no consta).
 Future<int> _savedRecallMinutes() async {
-  try {
-    final saved = (await SharedPreferences.getInstance()).getString('saved_study_config');
-    if (saved != null) return AppStudyConfig.fromJson(saved).ema.recallMinutes;
-  } catch (_) {}
-  return 30;
+  return (await EmaConfig.load()).recallMinutes;
 }

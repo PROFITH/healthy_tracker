@@ -1,5 +1,59 @@
 package es.ugr.healthytracker.healthy_tracker
 
+import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
-class MainActivity : FlutterActivity()
+class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+
+    /** Payload del aviso nativo que abrió la app, hasta que Dart lo pida. */
+    private var launchPayload: String? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        launchPayload = intent?.getStringExtra(MorningWatcher.EXTRA_PAYLOAD)
+        channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "healthy_tracker/morning").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "schedule" -> {
+                        MorningWatcher.schedule(
+                            this@MainActivity,
+                            MorningWatcher.Item(
+                                id = call.argument<Int>("id")!!,
+                                watchFrom = call.argument<Number>("watchFrom")!!.toLong(),
+                                fallback = call.argument<Number>("fallback")!!.toLong(),
+                                expiryMs = call.argument<Number>("expiryMs")!!.toLong(),
+                                title = call.argument<String>("title")!!,
+                                body = call.argument<String>("body")!!,
+                            ),
+                        )
+                        result.success(true)
+                    }
+                    "cancel" -> {
+                        MorningWatcher.cancel(this@MainActivity, call.argument<Int>("id")!!)
+                        result.success(null)
+                    }
+                    "pending" -> result.success(MorningWatcher.pending(this@MainActivity).map { it.id })
+                    "fired" -> result.success(MorningWatcher.fired(this@MainActivity))
+                    "clearFired" -> {
+                        MorningWatcher.clearFired(this@MainActivity, call.argument<List<Int>>("ids") ?: emptyList())
+                        result.success(null)
+                    }
+                    "launchPayload" -> {
+                        result.success(launchPayload)
+                        launchPayload = null
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(MorningWatcher.EXTRA_PAYLOAD)?.let { channel?.invokeMethod("onPayload", it) }
+    }
+}
