@@ -10,6 +10,7 @@ import '../../features/ema/ema_prompt.dart';
 import '../../features/ema/ema_repository.dart';
 import '../../features/ema/morning_watcher.dart';
 import '../../features/onboarding/models/participant_config.dart';
+import 'redcap_client.dart';
 import 'redcap_settings.dart';
 
 /// Envíos a REDCap. La dirección, el token y los eventos se leen de
@@ -22,22 +23,38 @@ class RedCapService {
 
   static RedcapSettings get _settings => RedcapSettings.instance;
 
+  /// Por qué falló la última llamada a REDCap; null si no falló ninguna desde
+  /// que empezó la sincronización o la descarga de la configuración.
+  static RedcapCheckError? lastError;
+
   static Future<http.Response> _post(Map<String, String> body, Duration timeout) async {
-    final httpClient = client ?? http.Client();
+    final uri = Uri.parse(_settings.url);
+    final httpClient = client ?? newRedcapClient();
     try {
-      return await httpClient.post(Uri.parse(_settings.url), body: {'token': _settings.token, ...body}).timeout(timeout);
+      return _checked(await httpClient.post(uri, body: {'token': _settings.token, ...body}).timeout(timeout));
+    } catch (e) {
+      lastError = RedcapSettings.networkError(e, uri);
+      rethrow;
     } finally {
       if (client == null) httpClient.close();
     }
   }
 
   static Future<http.Response> _send(http.MultipartRequest request, Duration timeout) async {
-    final httpClient = client ?? http.Client();
+    final httpClient = client ?? newRedcapClient();
     try {
-      return await http.Response.fromStream(await httpClient.send(request).timeout(timeout));
+      return _checked(await http.Response.fromStream(await httpClient.send(request).timeout(timeout)));
+    } catch (e) {
+      lastError = RedcapSettings.networkError(e, request.url);
+      rethrow;
     } finally {
       if (client == null) httpClient.close();
     }
+  }
+
+  static http.Response _checked(http.Response response) {
+    if (response.statusCode != 200) lastError = RedcapSettings.httpError(response.statusCode, response.body);
+    return response;
   }
 
   /// `redcap_event_name` de las filas que se envían (nada en un proyecto
@@ -97,6 +114,7 @@ class RedCapService {
   /// 1. ONBOARDING: Descarga la configuración inicial desde el evento del Día 0
   static Future<ParticipantConfig?> fetchParticipantConfig(String recordId) async {
     if (!_settings.hasToken) return null;
+    lastError = null;
     try {
       final response = await _post({
         'content': 'record',
@@ -134,8 +152,10 @@ class RedCapService {
     return null;
   }
 
-  /// Obtiene el siguiente número de instancia disponible para el participante en el Día 8
-  static Future<int> _getNextInstanceNumber(String participantId) async {
+  /// Obtiene el siguiente número de instancia disponible para el participante en el Día 8.
+  /// Null si REDCap no ha contestado: entonces no se envía nada, porque
+  /// empezar por la 1 sobrescribiría las instancias que ya hay.
+  static Future<int?> _getNextInstanceNumber(String participantId) async {
     try {
       final response = await _post({
         'content': 'record',
@@ -183,7 +203,7 @@ class RedCapService {
     } catch (e) {
       debugPrint('Error al consultar última instancia: $e');
     }
-    return 1;
+    return null;
   }
 
   /// 2. SINCRONIZACIÓN: Envía todos los registros SQLite locales pendientes al formulario 'healthy_tracker' del Día 8
@@ -193,6 +213,7 @@ class RedCapService {
       return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0};
     }
 
+    lastError = null;
     int syncedNonWear = 0;
     int syncedGeneric = 0;
     int syncedSleeping = 0;
@@ -236,7 +257,11 @@ class RedCapService {
       return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma};
     }
 
-    int currentInstance = await _getNextInstanceNumber(participantId);
+    final firstInstance = await _getNextInstanceNumber(participantId);
+    if (firstInstance == null) {
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma};
+    }
+    int currentInstance = firstInstance;
     final List<Map<String, dynamic>> payload = [];
 
     final Map<int, int> eatingIdToInstanceMap = {};
@@ -466,7 +491,9 @@ class RedCapService {
       final prompts = await repo.pendingSync();
       if (prompts.isEmpty) return 0;
 
-      int currentInstance = await _getNextInstanceNumber(participantId);
+      final firstInstance = await _getNextInstanceNumber(participantId);
+      if (firstInstance == null) return 0;
+      int currentInstance = firstInstance;
       final payload = [
         for (final prompt in prompts)
           buildEmaRecord(participantId, prompt, currentInstance++),

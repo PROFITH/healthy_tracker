@@ -73,9 +73,11 @@ REDCap is optional. Without a connection the app works offline and keeps every r
 
 The connection is set inside the app, on the first screen (**Conectar**) or later from the home screen menu → **Conexión con REDCap**:
 
-- **API URL**: `https://redcap.ugr.es/api/` by default. It must be `https://`; `https://` and `api/` are added when missing.
+- **API URL**: `https://redcap.ugr.es/api/` by default. It must be `https://`; `https://` and `api/` are added when missing. Participants' phones need an address that exists on the internet: `redcap.ugr.es` only resolves inside the UGR network (or with its VPN), so a phone on mobile data cannot reach it; the UGR's public REDCap address is `https://minerva.ugr.es/`.
 - **Token**: the project's API token (32 hexadecimal characters), pasted or typed. It is stored only on the phone (SharedPreferences, private to the app; Android backup is off), always shown masked (`••••` and the last 4 characters) and never written in the code. **Quitar token** removes it.
 - **Probar conexión** reads the project title and, in a longitudinal project, its events, to choose from a list the event with the participant's configuration (Day 0 by default) and the event where the records are saved (Day 8 by default). A classic project (no events) leaves both empty.
+- When a call fails, **Probar conexión**, the first screen and the sync button say why in plain Spanish (server not found from this network, no answer, certificate not recognised, request blocked before reaching REDCap, token rejected...) with the technical detail underneath. A sync that cannot read the last instance in REDCap sends nothing, so it never overwrites earlier instances; the records wait on the phone.
+- REDCap calls trust the system's root certificates plus HARICA's two 2021 roots (`lib/core/network/redcap_client.dart`). European universities' certificates depend on them since 2025 (GÉANT TCS, including `minerva.ugr.es`), and Flutter on Android only reads `/system/etc/security/cacerts`, which changes only with system updates (Android 14 and later update their roots elsewhere), so many phones lack newer roots.
 
 To use the app in another project, change these on the phone; nothing has to be rebuilt. `--dart-define=REDCAP_URL=...` and `--dart-define=REDCAP_TOKEN=...` remain as optional fallbacks for a build that already carries a project: anything saved in the app takes precedence, and **Quitar token** also stops a build-time token from being used.
 

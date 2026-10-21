@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_config.dart';
 import '../../core/network/redcap_service.dart';
 import '../../core/network/redcap_settings.dart';
+import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
 import '../forms/eating/eating_form_screen.dart';
 import '../forms/sleeping/sleeping_form_screen.dart';
@@ -89,6 +90,44 @@ class _HomeScreenState extends State<HomeScreen> {
 
     final totalSynced = _total(await RedCapService.syncAllData(config.participantId));
     final remaining = _total(await RedCapService.pendingCounts());
+    final error = RedCapService.lastError;
+
+    if (error != null && remaining > 0) {
+      messenger.hideCurrentSnackBar();
+      if (!mounted) return;
+      final review = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          key: const ValueKey('sync_failed'),
+          title: Text(totalSynced > 0 ? 'No se pudo enviar todo a REDCap' : 'No se pudo enviar a REDCap'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RedcapErrorText(error),
+                const SizedBox(height: 12),
+                Text(
+                  '${totalSynced > 0 ? 'Se han enviado $totalSynced. ' : ''}'
+                  '${remaining == 1 ? 'Queda 1 registro guardado' : 'Quedan $remaining registros guardados'} '
+                  'en este móvil, a salvo: se enviarán la próxima vez.',
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              key: const ValueKey('sync_failed_settings'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Revisar la conexión'),
+            ),
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cerrar')),
+          ],
+        ),
+      );
+      if (review == true && mounted) await _openRedcapSettings();
+      return;
+    }
 
     messenger.showSnackBar(
       SnackBar(

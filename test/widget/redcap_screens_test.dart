@@ -49,6 +49,7 @@ void main() {
 
   tearDown(() {
     RedCapService.client = null;
+    RedCapService.lastError = null;
     RedcapSettings.instance = RedcapSettings();
   });
 
@@ -187,6 +188,26 @@ void main() {
       expect(configEvent.controller!.text, 'da_0__visita_inici_arm_1');
     });
 
+    testWidgets('servidor que no existe desde esta red: lo dice y enseña el detalle', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      RedcapSettings.instance = RedcapSettings(fallbackToken: '');
+      final client = MockClient((_) async => throw const SocketException(
+            "Failed host lookup: 'redcap.ugr.es'",
+            osError: OSError('No address associated with hostname', 7),
+          ));
+      await open(tester, RedcapSettingsScreen(client: client));
+
+      await tester.enterText(find.byKey(const ValueKey('redcap_token')), token);
+      await tester.tap(find.byKey(const ValueKey('redcap_check')));
+      await pumpUntil(tester, find.byKey(const ValueKey('redcap_check_error')));
+      expect(find.textContaining('No se encuentra el servidor redcap.ugr.es'), findsOneWidget);
+      expect(find.textContaining('la dirección pública de REDCap'), findsOneWidget);
+      expect(
+        tester.widget<SelectableText>(find.byKey(const ValueKey('redcap_error_detail'))).data,
+        "Detalle técnico: Failed host lookup: 'redcap.ugr.es' (No address associated with hostname, errno 7)",
+      );
+    });
+
     testWidgets('proyecto clásico: no pide eventos y los guarda vacíos', (tester) async {
       SharedPreferences.setMockInitialValues({});
       RedcapSettings.instance = RedcapSettings(fallbackToken: '');
@@ -236,6 +257,21 @@ void main() {
       expect(saved.enableNonWear && saved.enableGenericActivity && saved.enableSleeping, isTrue);
       expect(saved.nonWearDevices, ['Muñeca', 'Muslo', 'Pecho']);
       expect(find.text('Te damos la bienvenida a HealthyTracker'), findsOneWidget);
+    });
+
+    testWidgets('con REDCap, si no hay conexión, dice por qué', (tester) async {
+      SharedPreferences.setMockInitialValues({'ema_settings': jsonEncode({'enabled': false})});
+      RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+      RedCapService.client = MockClient((_) async => throw const SocketException("Failed host lookup: 'redcap.ugr.es'"));
+      await tester.binding.setSurfaceSize(const Size(800, 2400));
+      await tester.pumpWidget(const MaterialApp(home: OnboardingScreen()));
+
+      await tester.enterText(find.byKey(const ValueKey('onboarding_id')), 'R4H_001');
+      await tester.tap(find.byKey(const ValueKey('onboarding_fetch')));
+      await pumpUntil(tester, find.byKey(const ValueKey('onboarding_without_redcap')));
+      expect(find.text('No se pudo conectar con REDCap.'), findsWidgets);
+      expect(find.textContaining('No se encuentra el servidor redcap.ugr.es'), findsOneWidget);
+      expect(find.textContaining('No se pudo encontrar el registro'), findsNothing);
     });
 
     testWidgets('con REDCap, si la descarga falla, deja empezar sin REDCap', (tester) async {
@@ -313,6 +349,39 @@ void main() {
       expect(calls, 0);
 
       await tester.tap(find.byKey(const ValueKey('sync_configure')));
+      await tester.pumpAndSettle();
+      expect(find.byType(RedcapSettingsScreen), findsOneWidget);
+    });
+
+    testWidgets('sincronizar sin llegar a REDCap dice por qué y que los registros siguen en el móvil', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+      RedCapService.client = MockClient((_) async => throw const SocketException("Failed host lookup: 'redcap.ugr.es'"));
+      await tester.runAsync(() async {
+        final db = await DatabaseHelper.instance.database;
+        for (final table in ['non_wear_logs', 'generic_activity_logs', 'sleeping_logs', 'eating_logs', 'ema_prompts']) {
+          await db.delete(table);
+        }
+        await DatabaseHelper.instance.insertSleepingLog({
+          'participant_id': 'R4H_001',
+          'sleep_type': 'Sueño Nocturno',
+          'start_time': '2026-10-20T23:30:00.000',
+          'end_time': '2026-10-21T07:15:00.000',
+          'quality_rating': 4,
+          'awakenings': 0,
+        });
+      });
+      await tester.binding.setSurfaceSize(const Size(800, 2400));
+      await tester.pumpWidget(MaterialApp(home: HomeScreen(config: config)));
+
+      await tester.tap(find.byKey(const ValueKey('home_sync')));
+      await pumpUntil(tester, find.byKey(const ValueKey('sync_failed')));
+      expect(find.text('No se pudo enviar a REDCap'), findsOneWidget);
+      expect(find.textContaining('No se encuentra el servidor redcap.ugr.es'), findsOneWidget);
+      expect(find.textContaining('Queda 1 registro guardado en este móvil'), findsOneWidget);
+      expect(find.textContaining('Sincronización completada'), findsNothing);
+
+      await tester.tap(find.byKey(const ValueKey('sync_failed_settings')));
       await tester.pumpAndSettle();
       expect(find.byType(RedcapSettingsScreen), findsOneWidget);
     });

@@ -1,11 +1,13 @@
 // test/unit/redcap_settings_test.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:healthy_tracker/core/network/redcap_client.dart';
 import 'package:healthy_tracker/core/network/redcap_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -150,14 +152,17 @@ void main() {
       expect(contents, ['project']);
     });
 
-    Future<String> failure(http.Client client, {String withToken = token}) async {
+    Future<RedcapCheckError> failureError(http.Client client, {String withToken = token}) async {
       try {
         await RedcapSettings.check('https://redcap.ugr.es/api/', withToken, client: client);
       } on RedcapCheckError catch (e) {
-        return e.message;
+        return e;
       }
       fail('La prueba de conexión debía fallar');
     }
+
+    Future<String> failure(http.Client client, {String withToken = token}) async =>
+        (await failureError(client, withToken: withToken)).message;
 
     MockClient respond(int status, String body) => MockClient((_) async => http.Response(body, status));
 
@@ -165,16 +170,49 @@ void main() {
       expect(await failure(respond(403, '{"error":"You do not have permissions to use the API"}')),
           contains('ha rechazado el token'));
       expect(await failure(MockClient((_) async => throw const SocketException('Failed host lookup'))),
-          contains('No hay conexión'));
+          contains('No se encuentra el servidor redcap.ugr.es'));
+      expect(await failure(MockClient((_) async => throw const SocketException('Connection refused'))),
+          contains('No hay conexión con el servidor redcap.ugr.es'));
       expect(await failure(MockClient((_) async => throw http.ClientException('Connection closed'))),
           contains('No hay conexión'));
       expect(await failure(MockClient((_) async => throw const HandshakeException('bad certificate'))),
-          contains('conexión segura'));
+          contains('conexión segura con redcap.ugr.es'));
+      expect(await failure(MockClient((_) async => throw TimeoutException('20 s'))),
+          contains('El servidor redcap.ugr.es no responde'));
+      // Una página HTML con 403 la manda el servidor web o un cortafuegos, no REDCap.
+      expect(await failure(respond(403, '<html><title>403 Forbidden</title></html>')),
+          contains('antes de llegar a REDCap'));
       expect(await failure(respond(200, '<html>Inicio de sesión</html>')), contains('no parece de REDCap'));
       expect(await failure(respond(404, 'Not Found')), contains('/api/'));
       expect(await failure(respond(400, '{"error":"The value of the parameter \\"content\\" is not valid"}')),
           contains('is not valid'));
       expect(await failure(respond(503, 'Service Unavailable')), contains('503'));
+    });
+
+    test('guarda el detalle técnico para quien lo revise', () async {
+      final lookup = await failureError(MockClient((_) async => throw const SocketException(
+            "Failed host lookup: 'redcap.ugr.es'",
+            osError: OSError('No address associated with hostname', 7),
+          )));
+      expect(lookup.detail, "Failed host lookup: 'redcap.ugr.es' (No address associated with hostname, errno 7)");
+
+      final certificate = await failureError(MockClient((_) async => throw const HandshakeException(
+            'Handshake error in client',
+            OSError('CERTIFICATE_VERIFY_FAILED: unable to get local issuer certificate', 0),
+          )));
+      expect(certificate.detail, contains('CERTIFICATE_VERIFY_FAILED'));
+
+      final rejected = await failureError(respond(403, '{"error":"You do not have permissions to use the API"}'));
+      expect(rejected.detail, 'You do not have permissions to use the API');
+
+      final firewall = await failureError(respond(403, '<html><body><h1>Forbidden</h1>\n<p>Access denied</p></body></html>'));
+      expect(firewall.detail, 'Forbidden Access denied');
+    });
+
+    test('el cliente de REDCap confía también en las raíces de HARICA', () {
+      expect(haricaRootsLoaded, isTrue);
+      final client = newRedcapClient();
+      addTearDown(client.close);
     });
 
     test('no llama a la red con un token o una dirección que no sirven', () async {

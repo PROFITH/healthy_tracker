@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/network/redcap_settings.dart';
+import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
 
 /// «Conexión con REDCap»: dirección de la API, token y eventos. Es opcional:
@@ -37,7 +38,7 @@ class _RedcapSettingsScreenState extends State<RedcapSettingsScreen> {
 
   /// Resultado de «Probar conexión» con la dirección y el token de ahora.
   RedcapProject? _project;
-  String? _error;
+  RedcapCheckError? _error;
   int _checks = 0;
 
   @override
@@ -117,7 +118,7 @@ class _RedcapSettingsScreenState extends State<RedcapSettingsScreen> {
         }
       });
     } on RedcapCheckError catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _checking = false);
     }
@@ -306,7 +307,7 @@ class _RedcapSettingsScreenState extends State<RedcapSettingsScreen> {
         child: ListTile(
           leading: const Icon(Icons.error_outline, color: Colors.red),
           title: const Text('No se pudo conectar'),
-          subtitle: Text(_error!),
+          subtitle: RedcapErrorText(_error!),
         ),
       );
     }

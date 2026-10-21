@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_config.dart';
 import '../../core/network/redcap_service.dart';
 import '../../core/network/redcap_settings.dart';
+import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
 import '../ema/ema_config.dart';
 import '../ema/ema_service.dart';
@@ -33,6 +34,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   /// REDCap está configurado, pero la descarga falló.
   bool _fetchFailed = false;
+
+  /// Por qué no se pudo descargar la configuración (null si REDCap contestó
+  /// pero no tiene ese registro).
+  RedcapCheckError? _fetchError;
 
   /// Se eligió «Empezar sin REDCap» tras el fallo.
   bool _withoutRedcap = false;
@@ -96,6 +101,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     setState(() {
       _isLoading = false;
       _fetchFailed = config == null;
+      _fetchError = config == null ? RedCapService.lastError : null;
     });
 
     if (config != null) {
@@ -117,7 +123,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       // Show explicit error notification
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Error: No se pudo encontrar el registro "$participantId" en REDCap o falló la conexión.'),
+          content: Text(
+            _fetchError != null
+                ? 'No se pudo conectar con REDCap.'
+                : 'No se pudo encontrar el registro "$participantId" en REDCap.',
+          ),
           backgroundColor: Colors.red,
         ),
       );
@@ -162,6 +172,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     // Con una conexión nueva se vuelve a intentar la descarga.
     setState(() {
       _fetchFailed = false;
+      _fetchError = null;
       _withoutRedcap = false;
     });
   }
@@ -211,10 +222,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const TextWithIcons(
-                    'No se pudo descargar la configuración. Comprueba el ID y la conexión, o empieza sin REDCap: '
-                    'los formularios se eligen aquí y los registros se enviarán con [sync] cuando haya conexión.',
-                  ),
+                  if (_fetchError != null) ...[
+                    const Text('No se pudo conectar con REDCap.', style: TextStyle(fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 4),
+                    RedcapErrorText(_fetchError!),
+                    const SizedBox(height: 8),
+                    const TextWithIcons(
+                      'También puedes empezar sin REDCap: los formularios se eligen aquí y los registros se '
+                      'enviarán con [sync] cuando haya conexión.',
+                    ),
+                  ] else
+                    const TextWithIcons(
+                      'No se pudo descargar la configuración. Comprueba el ID, o empieza sin REDCap: '
+                      'los formularios se eligen aquí y los registros se enviarán con [sync] cuando haya conexión.',
+                    ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
                     key: const ValueKey('onboarding_without_redcap'),

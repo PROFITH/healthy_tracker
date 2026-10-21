@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'redcap_client.dart';
+
 /// Conexión con REDCap: dirección de la API, token y eventos.
 ///
 /// Se configura en la propia app («Conexión con REDCap»), así la misma app
@@ -214,7 +216,7 @@ class RedcapSettings {
 
     final uri = Uri.parse(normalizeUrl(url));
     final cleanToken = normalizeToken(token);
-    final httpClient = client ?? http.Client();
+    final httpClient = client ?? newRedcapClient();
     try {
       final project = await _export(httpClient, uri, cleanToken, 'project');
       if (project is! Map) {
@@ -248,41 +250,116 @@ class RedcapSettings {
         uri,
         body: {'token': token, 'content': content, 'format': 'json', 'returnFormat': 'json'},
       ).timeout(const Duration(seconds: 20));
-    } on TimeoutException {
-      throw const RedcapCheckError('El servidor no responde. Comprueba la conexión a internet y la dirección.');
-    } on TlsException {
-      throw const RedcapCheckError('No se pudo abrir una conexión segura con el servidor. Comprueba la dirección.');
-    } on SocketException {
-      throw const RedcapCheckError('No hay conexión con el servidor. Comprueba la conexión a internet y la dirección.');
-    } on http.ClientException {
-      throw const RedcapCheckError('No hay conexión con el servidor. Comprueba la conexión a internet y la dirección.');
+    } catch (e) {
+      throw networkError(e, uri);
     }
+    if (response.statusCode != 200) throw httpError(response.statusCode, response.body);
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      throw RedcapCheckError(_notRedcap(), detail: _bodySnippet(response.body));
+    }
+  }
 
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      throw const RedcapCheckError(
-        'REDCap ha rechazado el token. Comprueba que está copiado entero y que el usuario tiene permiso de API '
-        '(exportar e importar) en este proyecto.',
+  // ---------------------------------------------------------------------------
+  // Motivos de los fallos (prueba de conexión, primer inicio y sincronización)
+  // ---------------------------------------------------------------------------
+
+  static String _notRedcap([int? statusCode]) =>
+      'La respuesta no parece de REDCap${statusCode == null ? '' : ' (código $statusCode)'}. '
+      'Comprueba la dirección (suele terminar en /api/).';
+
+  /// Motivo, en español, de una llamada a [uri] que se quedó sin respuesta:
+  /// sin internet, un servidor que no existe desde esta red, un certificado
+  /// que el móvil no reconoce...
+  static RedcapCheckError networkError(Object error, Uri uri) {
+    final host = uri.host;
+    final detail = technicalDetail(error);
+    if (error is TimeoutException) {
+      return RedcapCheckError(
+        'El servidor $host no responde. Comprueba la conexión a internet. Si en el ordenador sí funciona, puede que '
+        'el servidor solo acepte conexiones desde la red del centro (o con VPN).',
+        detail: detail,
       );
     }
-    if (response.statusCode == 404) {
-      throw const RedcapCheckError('No hay ninguna API de REDCap en esa dirección. Suele terminar en /api/.');
+    if (error is TlsException) {
+      return RedcapCheckError(
+        'No se pudo abrir una conexión segura con $host: el móvil no ha podido comprobar el certificado del servidor.',
+        detail: detail,
+      );
     }
+    if (error is SocketException && error.message.contains('host lookup')) {
+      return RedcapCheckError(
+        'No se encuentra el servidor $host. Comprueba que el móvil tiene internet y que la dirección está bien '
+        'escrita. Si en el ordenador sí funciona, puede que esa dirección solo exista dentro de la red del centro '
+        '(o con VPN): usa la dirección pública de REDCap.',
+        detail: detail,
+      );
+    }
+    return RedcapCheckError(
+      'No hay conexión con el servidor $host. Comprueba la conexión a internet y la dirección.',
+      detail: detail,
+    );
+  }
 
+  /// Motivo, en español, de una respuesta con [statusCode] distinto de 200.
+  static RedcapCheckError httpError(int statusCode, String body) {
     Object? data;
     try {
-      data = jsonDecode(response.body);
+      data = jsonDecode(body);
     } on FormatException {
-      if (response.statusCode >= 500) {
-        throw RedcapCheckError('El servidor de REDCap ha fallado (código ${response.statusCode}). Inténtalo más tarde.');
+      data = null;
+    }
+    final redcapError = data is Map && data['error'] != null ? data['error'].toString() : null;
+    if (statusCode == 401 || statusCode == 403) {
+      // REDCap responde en JSON; una página HTML viene del servidor web o de
+      // un cortafuegos, y entonces el token no tiene la culpa.
+      if (redcapError == null) {
+        return RedcapCheckError(
+          'El servidor ha rechazado la petición (código $statusCode) antes de llegar a REDCap. Si en el ordenador sí '
+          'funciona, puede que la API solo se pueda usar desde la red del centro (o con VPN).',
+          detail: _bodySnippet(body),
+        );
       }
-      throw const RedcapCheckError('La respuesta no parece de REDCap. Comprueba la dirección (suele terminar en /api/).');
+      return RedcapCheckError(
+        'REDCap ha rechazado el token. Comprueba que está copiado entero y que el usuario tiene permiso de API '
+        '(exportar e importar) en este proyecto.',
+        detail: redcapError,
+      );
     }
+    if (statusCode == 404) {
+      return RedcapCheckError(
+        'No hay ninguna API de REDCap en esa dirección. Suele terminar en /api/.',
+        detail: _bodySnippet(body),
+      );
+    }
+    if (redcapError != null) {
+      return RedcapCheckError('REDCap ha respondido con un error (código $statusCode): $redcapError');
+    }
+    if (statusCode >= 500) {
+      return RedcapCheckError(
+        'El servidor de REDCap ha fallado (código $statusCode). Inténtalo más tarde.',
+        detail: _bodySnippet(body),
+      );
+    }
+    return RedcapCheckError(_notRedcap(statusCode), detail: _bodySnippet(body));
+  }
 
-    if (response.statusCode != 200) {
-      final detail = data is Map && data['error'] != null ? ': ${data['error']}' : '.';
-      throw RedcapCheckError('REDCap ha respondido con un error (código ${response.statusCode})$detail');
-    }
-    return data;
+  /// El fallo tal como lo da el sistema, en una línea.
+  static String technicalDetail(Object error) {
+    final text = switch (error) {
+      SocketException(:final message, :final osError?) => '$message (${osError.message}, errno ${osError.errorCode})',
+      SocketException(:final message) => message,
+      _ => error.toString(),
+    };
+    return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
+  /// El principio de una respuesta que no es de REDCap, sin etiquetas HTML.
+  static String? _bodySnippet(String body) {
+    final text = body.replaceAll(RegExp(r'<[^>]*>'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (text.isEmpty) return null;
+    return text.length > 160 ? '${text.substring(0, 160)}…' : text;
   }
 }
 
@@ -297,11 +374,15 @@ class RedcapProject {
   const RedcapProject({required this.title, required this.longitudinal, this.events = const {}});
 }
 
-/// Motivo, en español, por el que falló la prueba de conexión.
+/// Motivo, en español, por el que falló una llamada a REDCap.
 class RedcapCheckError implements Exception {
   final String message;
 
-  const RedcapCheckError(this.message);
+  /// El fallo técnico (excepción o respuesta del servidor), para quien lo
+  /// revise.
+  final String? detail;
+
+  const RedcapCheckError(this.message, {this.detail});
 
   @override
   String toString() => message;

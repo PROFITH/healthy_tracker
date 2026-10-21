@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Notifications are now initialized at start-up, and Android registers the receivers that deliver scheduled notifications and restore them after a reboot.
 - The time zone for scheduled notifications is set to Europe/Madrid instead of the `timezone` package default (UTC).
 - Android no longer backs up or restores app data, so reinstalling the app starts without a participant instead of restoring the previous participant ID and records.
+- REDCap connection failures say why in plain Spanish (server not found from this network, no answer, certificate not recognised, request blocked before reaching REDCap, token rejected) with the technical detail, in **Probar conexión**, on the first screen and after the sync button, which no longer reports «Sincronización completada» when nothing could be sent.
+- A sync that cannot read the last REDCap instance sends nothing; it used to start at instance 1 and could overwrite earlier records.
+- REDCap calls also trust HARICA's 2021 root certificates, used by European university servers since 2025 and missing from the store Flutter reads on many Android phones.
 
 ## [1.0.0] - 2026-08-22
 

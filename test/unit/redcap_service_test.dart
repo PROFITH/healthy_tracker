@@ -37,6 +37,7 @@ void main() {
 
   tearDown(() {
     RedCapService.client = null;
+    RedCapService.lastError = null;
     RedcapSettings.instance = RedcapSettings();
   });
 
@@ -172,5 +173,52 @@ void main() {
     final rows = (jsonDecode(forms.last['data']!) as List).cast<Map<String, dynamic>>();
     expect(rows.single['redcap_event_name'], 'da_8__visita_final_arm_1');
     expect(requests.singleWhere(_isMultipart).body, contains('da_8__visita_final_arm_1'));
+  });
+
+  test('sin conexión no envía nada, guarda el motivo y los registros se quedan en el móvil', () async {
+    RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+    RedCapService.client = MockClient((_) async => throw const SocketException("Failed host lookup: 'redcap.ugr.es'"));
+    await insertSleep();
+
+    expect(await RedCapService.syncAllData('P1'), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0});
+    expect(RedCapService.lastError?.message, contains('No se encuentra el servidor redcap.ugr.es'));
+    expect(RedCapService.lastError?.detail, contains('Failed host lookup'));
+    expect((await RedCapService.pendingCounts())['sleeping'], 1);
+
+    // Con conexión se envía y el motivo anterior desaparece.
+    RedCapService.client = fakeRedcap([]);
+    expect((await RedCapService.syncAllData('P1'))['sleeping'], 1);
+    expect(RedCapService.lastError, isNull);
+  });
+
+  test('si REDCap no dice cuál es la última instancia, no envía nada para no sobrescribir las que hay', () async {
+    RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+    final imports = <String>[];
+    RedCapService.client = MockClient((request) async {
+      final data = request.bodyFields['data'];
+      if (data != null) {
+        imports.add(data);
+        return http.Response(jsonEncode({'count': (jsonDecode(data) as List).length}), 200);
+      }
+      return http.Response('Service Unavailable', 503); // la consulta de instancias
+    });
+    await insertSleep();
+
+    expect((await RedCapService.syncAllData('P1'))['sleeping'], 0);
+    expect(imports, isEmpty);
+    expect(RedCapService.lastError?.message, contains('503'));
+    expect((await RedCapService.pendingCounts())['sleeping'], 1);
+  });
+
+  test('si falla la descarga de la configuración, dice por qué', () async {
+    RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+    RedCapService.client = MockClient((_) async => http.Response('<html><h1>Forbidden</h1></html>', 403));
+    expect(await RedCapService.fetchParticipantConfig('P1'), isNull);
+    expect(RedCapService.lastError?.message, contains('antes de llegar a REDCap'));
+
+    // Un registro que no existe no es un fallo de conexión.
+    RedCapService.client = MockClient((_) async => http.Response('[]', 200));
+    expect(await RedCapService.fetchParticipantConfig('P1'), isNull);
+    expect(RedCapService.lastError, isNull);
   });
 }
