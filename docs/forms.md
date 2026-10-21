@@ -32,3 +32,21 @@ Each food in `foods_json` (`meal_json_data` in REDCap):
 | `kcal_100g`, `energy_kcal` | Energy per 100 g and of the amount, when the grams are known |
 
 `meal_total_kcal` adds the foods with known energy, so it is a lower bound when the meal has units without grams; the household measures are kept for the dietary analysis. Records saved by earlier versions (grams only) are read as g.
+
+## Tutorial
+
+After the first screen (with or without REDCap) the participant sees **Cómo usar la app** (`TutorialScreen`), built from their configuration: it shows only their forms and, with prompts on, their prompt times. Each form page shows the real form filled in with an example, which cannot be touched, and under each section how to fill it in.
+
+| Page | Shown when | Content |
+|---|---|---|
+| Bienvenida | Always | The participant code, the forms they will use, and that everything is saved on the phone without internet |
+| Los avisos del móvil | Prompts on | Days and prompts per day, a model notification, each fixed prompt with its time (the sleep prompt at the first unlock on Android), the random prompts and their window, how long each kind can be answered, and the yellow «Por contestar» cards |
+| Me he quitado el dispositivo | Non-wear on | The form with the participant's devices |
+| Registrar Actividad | Activity on | The form with a Compendium activity, times and effort |
+| Registrar Sueño / Descanso | Sleep on | The form with times proposed from the phone, quality and awakenings |
+| Registrar Comida | Meal on | The form with the photo, meal type and times, two foods in household measures and a note |
+| El aviso de ejercicio | Exercise prompt | The prompt answered «Sí» with one session |
+| «¿Qué estabas haciendo?» | Random prompts or the last prompt | The prompt with an activity, the recall period and a context |
+| ¡Ya está! | Always | Tips, and how to open the tutorial again |
+
+Leaving it in any way (**Empezar**, **Saltar** or back) stores `tutorial_seen = true` (SharedPreferences), so it is shown once; if the app is closed in the middle, it comes back at the next start. A phone that already had a participant when this version was installed also shows it once at the next start that is not opened from a notification. Home screen menu → **Ver tutorial** opens it again at any time.

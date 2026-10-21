@@ -2,7 +2,7 @@
 
 **HealthyTracker** is an offline-first mobile application developed in Flutter/Dart for research protocols focused on physical activity, sedentary behavior, sleep monitoring, and nutritional assessment.
 
-The app interfaces directly with **REDCap (Research Electronic Data Capture)** at the University of Granada (UGR) to retrieve study-specific participant configurations dynamically and sync multi-modal logs (structured survey data, food composition records, plate images, and video recordings).
+The app can connect to **REDCap (Research Electronic Data Capture)**, by default at the University of Granada (UGR), to retrieve study-specific participant configurations dynamically and sync multi-modal logs (structured survey data, food composition records, plate images, and video recordings). The connection is optional and set inside the app, so the same app serves other projects; without it every record stays on the phone.
 
 ---
 
@@ -10,7 +10,8 @@ The app interfaces directly with **REDCap (Research Electronic Data Capture)** a
 
 ### 1. Dynamic Onboarding & Study Configuration
 - **Persistent Session Binding:** Participants are onboarded via REDCap Record ID or QR code. Once configured, sessions persist across app restarts to prevent accidental data reassignment.
-- **Dynamic Module Provisioning:** Automatically enables or disables research modules (`Eating`, `Sleeping`, `Non-Wear`, `Generic Physical Activity`) and configures assigned device lists and shortcuts based on the Day 0 onboarding JSON from REDCap.
+- **Dynamic Module Provisioning:** Automatically enables or disables research modules (`Eating`, `Sleeping`, `Non-Wear`, `Generic Physical Activity`) and configures assigned device lists and shortcuts based on the Day 0 onboarding JSON from REDCap. Without REDCap, the modules and devices are chosen on the first screen.
+- **First-Run Tutorial:** After the first screen, the participant walks through a filled-in model of each of their forms with how to fill in every section, and their prompt times (see [docs/forms.md](docs/forms.md#tutorial)).
 
 ### 2. Offline-First Architecture & Local Databases (SQLite)
 - **Compendium of Physical Activities:** Embedded local database mapping activities to standard 5-digit codes, categories, descriptions in Spanish, and MET values.
@@ -23,8 +24,8 @@ The app interfaces directly with **REDCap (Research Electronic Data Capture)** a
 - **Non-Wear Time (Code 00000):** Track sensor removal periods across assigned devices (e.g., wrist, thigh), removal rationale (mandatory vs. discomfort), and concurrent replacement activities.
 - **Random Prompts (EMA, optional):** Stratified random notifications during the free-living days ask "What are you doing right now?" (one tap) and an optional effort rating (0–10). Enabled per participant from REDCap; see [docs/ema.md](docs/ema.md).
 
-### 4. Robust Two-Phase REDCap Synchronization
-- **Tabular Data Payload:** Batches all pending SQLite records into repeated instrument instances (`healthy_tracker`) under the Day 8 study event.
+### 4. Robust Two-Phase REDCap Synchronization (optional)
+- **Tabular Data Payload:** Batches all pending SQLite records into repeated instrument instances (`healthy_tracker`) under the records event (Day 8 by default; none in a classic project).
 - **Multipart Media Uploads:** Uploads captured plate photos (`meal_photo`) and activity videos (`act_video`) with extended network timeouts and transaction safety (`is_synced` flag).
 
 ---
@@ -62,15 +63,23 @@ flutter pub get
 
 ### 3. Run the application
 
-The REDCap API token is never written in the code: pass it when building (the URL defaults to `https://redcap.ugr.es/api/`; another one with `--dart-define=REDCAP_URL=...`).
-
 ```bash
-flutter run --dart-define=REDCAP_TOKEN=<project token>
+flutter run
 # APK for a participant's phone:
-flutter build apk --release --dart-define=REDCAP_TOKEN=<project token>
+flutter build apk --release
 ```
 
-The participant's record needs the `onboarding_config` form of Day 0 filled in REDCap (forms enabled and the devices for the non-wear log) before the app's first start. On Android, sleep times come from the phone once the participant allows **Acceso a datos de uso** (see [docs/forms.md](docs/forms.md)); prompts are set in the app (see [docs/ema.md](docs/ema.md)).
+REDCap is optional. Without a connection the app works offline and keeps every record on the phone; the sync button then says how many records are waiting and offers to set up the connection, and sends them all once it exists.
+
+The connection is set inside the app, on the first screen (**Conectar**) or later from the home screen menu → **Conexión con REDCap**:
+
+- **API URL**: `https://redcap.ugr.es/api/` by default. It must be `https://`; `https://` and `api/` are added when missing.
+- **Token**: the project's API token (32 hexadecimal characters), pasted or typed. It is stored only on the phone (SharedPreferences, private to the app; Android backup is off), always shown masked (`••••` and the last 4 characters) and never written in the code. **Quitar token** removes it.
+- **Probar conexión** reads the project title and, in a longitudinal project, its events, to choose from a list the event with the participant's configuration (Day 0 by default) and the event where the records are saved (Day 8 by default). A classic project (no events) leaves both empty.
+
+To use the app in another project, change these on the phone; nothing has to be rebuilt. `--dart-define=REDCAP_URL=...` and `--dart-define=REDCAP_TOKEN=...` remain as optional fallbacks for a build that already carries a project: anything saved in the app takes precedence, and **Quitar token** also stops a build-time token from being used.
+
+With REDCap, the participant's record needs the `onboarding_config` form of the Day 0 event filled in (forms enabled and the devices for the non-wear log) before the app's first start. Without REDCap, or if that download fails (**Empezar sin REDCap**), the forms and devices are chosen on the first screen. On Android, sleep times come from the phone once the participant allows **Acceso a datos de uso** (see [docs/forms.md](docs/forms.md)); prompts are set in the app (see [docs/ema.md](docs/ema.md)).
 
 ---
 

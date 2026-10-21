@@ -12,7 +12,7 @@ During the free-living days the app sends four kinds of notifications. They give
 
 ## Settings (in the app, not in REDCap)
 
-The research team sets the prompts on the phone at the Day 0 visit: home screen menu → **Ajustes de avisos**. They are stored on the phone (`EmaConfig.save`, SharedPreferences key `ema_settings`). Saving rebuilds the prompts that have not fired yet. REDCap no longer configures prompts; it still sends the non-wear devices (`device_1`-`device_4` or `assigned_devices_json`).
+The research team sets the prompts on the phone at the Day 0 visit: home screen menu → **Ajustes de avisos**. They are stored on the phone (`EmaConfig.save`, SharedPreferences key `ema_settings`). Saving rebuilds the prompts that have not fired yet. REDCap no longer configures prompts; it still sends the non-wear devices (`device_1`-`device_4` or `assigned_devices_json`), which are typed on the first screen when the app runs without REDCap.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -62,6 +62,8 @@ Android release builds need the R8 rules in `android/app/proguard-rules.pro` and
 `assets/compendium/compendium_2024.csv` holds the 2024 Adult Compendium of Physical Activities (columns `code,major_heading,major_heading_es,met,description_en,description_es`). It is loaded into the SQLite table `compendium` on first use and reloaded when the number of rows changes. The search ignores accents and case, matches all words in any order in Spanish or English, can be filtered by heading, and lists the participant's recent choices first.
 
 ## REDCap fields
+
+The event names are the RUN4HEALTH defaults; another project chooses its own in **Conexión con REDCap**, and a classic project has none (see the [README](../README.md#3-run-the-application)).
 
 ### Day 0 event
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_config.dart';
+import 'core/network/redcap_settings.dart';
 import 'core/services/notification_service.dart';
 import 'features/ema/ema_config.dart';
 import 'features/ema/ema_router.dart';
@@ -10,6 +11,7 @@ import 'features/ema/ema_service.dart';
 import 'features/ema/morning_watcher.dart';
 import 'features/home/home_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
+import 'features/tutorial/tutorial_screen.dart';
 
 /// Permite abrir un aviso aleatorio desde la notificación.
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
@@ -26,6 +28,9 @@ void main() async {
 
   // 1. Consultar si hay configuración previa guardada
   final prefs = await SharedPreferences.getInstance();
+
+  // Conexión con REDCap configurada en la app (opcional)
+  await RedcapSettings.instance.load();
   final String? savedConfigJson = prefs.getString('saved_study_config');
 
   AppStudyConfig? initialConfig;
@@ -48,7 +53,12 @@ void main() async {
     debugPrint('No se pudieron inicializar las notificaciones: $e');
   }
 
-  runApp(HealthyTrackerApp(initialConfig: initialConfig));
+  // Tutorial al arrancar si aún no se ha visto (por ejemplo, tras actualizar
+  // la app); si se abrió desde un aviso, primero el aviso.
+  final showTutorial =
+      initialConfig != null && launchPayload == null && !(prefs.getBool(TutorialScreen.seenKey) ?? false);
+
+  runApp(HealthyTrackerApp(initialConfig: initialConfig, showTutorial: showTutorial));
 
   // Reprograma los avisos pendientes sin retrasar el arranque.
   if (initialConfig != null) {
@@ -64,8 +74,9 @@ void main() async {
 
 class HealthyTrackerApp extends StatelessWidget {
   final AppStudyConfig? initialConfig;
+  final bool showTutorial;
 
-  const HealthyTrackerApp({super.key, this.initialConfig});
+  const HealthyTrackerApp({super.key, this.initialConfig, this.showTutorial = false});
 
   @override
   Widget build(BuildContext context) {
@@ -79,7 +90,7 @@ class HealthyTrackerApp extends StatelessWidget {
       ),
       // 2. Si ya hay configuración, arranca directo en HomeScreen; si no, en OnboardingScreen
       home: initialConfig != null
-          ? HomeScreen(config: initialConfig!)
+          ? HomeScreen(config: initialConfig!, showTutorial: showTutorial)
           : const OnboardingScreen(),
     );
   }

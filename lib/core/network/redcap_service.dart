@@ -4,25 +4,61 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:sqflite/sqflite.dart';
 import '../database/database_helper.dart';
 import '../../features/ema/ema_prompt.dart';
 import '../../features/ema/ema_repository.dart';
 import '../../features/ema/morning_watcher.dart';
 import '../../features/onboarding/models/participant_config.dart';
+import 'redcap_settings.dart';
 
+/// Envíos a REDCap. La dirección, el token y los eventos se leen de
+/// [RedcapSettings] en cada llamada; sin token no se llama a la red y los
+/// registros se quedan en el móvil con `is_synced = 0`.
 class RedCapService {
-  static const String redcapUrl = String.fromEnvironment(
-    'REDCAP_URL',
-    defaultValue: 'https://redcap.ugr.es/api/',
-  );
-  static const String apiToken = String.fromEnvironment(
-    'REDCAP_TOKEN',
-    defaultValue: '',
-  );
+  /// Para las pruebas: cliente HTTP simulado (`package:http/testing.dart`).
+  @visibleForTesting
+  static http.Client? client;
 
-  // Nombres de eventos en REDCap
-  static const String onboardingEventName = 'da_0__visita_inici_arm_1';
-  static const String syncEventName = 'da_8__visita_final_arm_1';
+  static RedcapSettings get _settings => RedcapSettings.instance;
+
+  static Future<http.Response> _post(Map<String, String> body, Duration timeout) async {
+    final httpClient = client ?? http.Client();
+    try {
+      return await httpClient.post(Uri.parse(_settings.url), body: {'token': _settings.token, ...body}).timeout(timeout);
+    } finally {
+      if (client == null) httpClient.close();
+    }
+  }
+
+  static Future<http.Response> _send(http.MultipartRequest request, Duration timeout) async {
+    final httpClient = client ?? http.Client();
+    try {
+      return await http.Response.fromStream(await httpClient.send(request).timeout(timeout));
+    } finally {
+      if (client == null) httpClient.close();
+    }
+  }
+
+  /// `redcap_event_name` de las filas que se envían (nada en un proyecto
+  /// clásico).
+  static Map<String, String> _eventField() =>
+      _settings.recordsEvent.isEmpty ? const {} : {'redcap_event_name': _settings.recordsEvent};
+
+  /// Registros guardados en el móvil que aún no se han enviado, con las
+  /// mismas claves que [syncAllData].
+  static Future<Map<String, int>> pendingCounts({EmaRepository? repository}) async {
+    final db = await DatabaseHelper.instance.database;
+    Future<int> count(String table) async =>
+        Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $table WHERE is_synced = 0')) ?? 0;
+    return {
+      'non_wear': await count('non_wear_logs'),
+      'generic': await count('generic_activity_logs'),
+      'sleeping': await count('sleeping_logs'),
+      'eating': await count('eating_logs'),
+      'ema': (await (repository ?? EmaRepository()).pendingSync()).length,
+    };
+  }
 
   /// Formatea fechas a 'YYYY-MM-DD HH:MM:SS' para validación datetime_ymd de REDCap
   static String _formatDateTimeForRedCap(String? isoString) {
@@ -43,19 +79,16 @@ class RedCapService {
 
   /// 1. ONBOARDING: Descarga la configuración inicial desde el evento del Día 0
   static Future<ParticipantConfig?> fetchParticipantConfig(String recordId) async {
+    if (!_settings.hasToken) return null;
     try {
-      final response = await http.post(
-        Uri.parse(redcapUrl),
-        body: {
-          'token': apiToken,
-          'content': 'record',
-          'format': 'json',
-          'type': 'flat',
-          'records[0]': recordId,
-          'events[0]': onboardingEventName,
-          'returnFormat': 'json',
-        },
-      );
+      final response = await _post({
+        'content': 'record',
+        'format': 'json',
+        'type': 'flat',
+        'records[0]': recordId,
+        if (_settings.configEvent.isNotEmpty) 'events[0]': _settings.configEvent,
+        'returnFormat': 'json',
+      }, const Duration(seconds: 30));
 
       debugPrint('REDCap Onboarding Status [${response.statusCode}]');
 
@@ -87,20 +120,16 @@ class RedCapService {
   /// Obtiene el siguiente número de instancia disponible para el participante en el Día 8
   static Future<int> _getNextInstanceNumber(String participantId) async {
     try {
-      final response = await http.post(
-        Uri.parse(redcapUrl),
-        body: {
-          'token': apiToken,
-          'content': 'record',
-          'format': 'json',
-          'type': 'flat',
-          'records[0]': participantId,
-          'events[0]': syncEventName,
-          'fields[0]': 'record_id',
-          'fields[1]': 'entry_type', // Clave del formulario
-          'returnFormat': 'json',
-        },
-      );
+      final response = await _post({
+        'content': 'record',
+        'format': 'json',
+        'type': 'flat',
+        'records[0]': participantId,
+        if (_settings.recordsEvent.isNotEmpty) 'events[0]': _settings.recordsEvent,
+        'fields[0]': 'record_id',
+        'fields[1]': 'entry_type', // Clave del formulario
+        'returnFormat': 'json',
+      }, const Duration(seconds: 30));
 
       debugPrint('Consulta instancias REDCap [${response.statusCode}]: ${response.body}');
 
@@ -142,6 +171,11 @@ class RedCapService {
 
   /// 2. SINCRONIZACIÓN: Envía todos los registros SQLite locales pendientes al formulario 'healthy_tracker' del Día 8
   static Future<Map<String, int>> syncAllData(String participantId) async {
+    // Sin token, nada sale del móvil: los registros esperan con is_synced = 0.
+    if (!_settings.hasToken) {
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0};
+    }
+
     int syncedNonWear = 0;
     int syncedGeneric = 0;
     int syncedSleeping = 0;
@@ -200,7 +234,7 @@ class RedCapService {
 
       payload.add({
         "record_id": participantId,
-        "redcap_event_name": syncEventName,
+        ..._eventField(),
         "redcap_repeat_instrument": "healthy_tracker",
         "redcap_repeat_instance": currentInstance++,
         "entry_type": "1",
@@ -230,7 +264,7 @@ class RedCapService {
 
       payload.add({
         "record_id": participantId,
-        "redcap_event_name": syncEventName,
+        ..._eventField(),
         "redcap_repeat_instrument": "healthy_tracker",
         "redcap_repeat_instance": thisGenericInstance,
         "entry_type": "2",
@@ -252,7 +286,7 @@ class RedCapService {
     for (var log in sleepingLogs) {
       payload.add({
         "record_id": participantId,
-        "redcap_event_name": syncEventName,
+        ..._eventField(),
         "redcap_repeat_instrument": "healthy_tracker",
         "redcap_repeat_instance": currentInstance++,
         "entry_type": "3",
@@ -286,7 +320,7 @@ class RedCapService {
 
       payload.add({
         "record_id": participantId,
-        "redcap_event_name": syncEventName,
+        ..._eventField(),
         "redcap_repeat_instrument": "healthy_tracker",
         "redcap_repeat_instance": thisEatingInstance,
         "entry_type": "4",
@@ -307,20 +341,16 @@ class RedCapService {
     if (payload.isNotEmpty) {
       try {
         debugPrint('Enviando ${payload.length} registros tabulares a REDCap...');
-        final response = await http.post(
-          Uri.parse(redcapUrl),
-          body: {
-            'token': apiToken,
-            'content': 'record',
-            'format': 'json',
-            'type': 'flat',
-            'overwriteBehavior': 'normal',
-            'forceAutoNumber': 'false',
-            'data': jsonEncode(payload),
-            'returnContent': 'count',
-            'returnFormat': 'json',
-          },
-        ).timeout(const Duration(seconds: 45));
+        final response = await _post({
+          'content': 'record',
+          'format': 'json',
+          'type': 'flat',
+          'overwriteBehavior': 'normal',
+          'forceAutoNumber': 'false',
+          'data': jsonEncode(payload),
+          'returnContent': 'count',
+          'returnFormat': 'json',
+        }, const Duration(seconds: 45));
 
         debugPrint('REDCap Sync Tabular Status [${response.statusCode}]: ${response.body}');
 
@@ -411,6 +441,7 @@ class RedCapService {
   /// 3. AVISOS ALEATORIOS (EMA): envía los avisos contestados o caducados como
   /// instancias del formulario 'healthy_tracker' con entry_type = 5.
   static Future<int> syncEmaPrompts(String participantId, {EmaRepository? repository}) async {
+    if (!_settings.hasToken) return 0;
     final repo = repository ?? EmaRepository();
 
     try {
@@ -425,20 +456,16 @@ class RedCapService {
       ];
 
       debugPrint('Enviando ${payload.length} avisos EMA a REDCap...');
-      final response = await http.post(
-        Uri.parse(redcapUrl),
-        body: {
-          'token': apiToken,
-          'content': 'record',
-          'format': 'json',
-          'type': 'flat',
-          'overwriteBehavior': 'normal',
-          'forceAutoNumber': 'false',
-          'data': jsonEncode(payload),
-          'returnContent': 'count',
-          'returnFormat': 'json',
-        },
-      ).timeout(const Duration(seconds: 45));
+      final response = await _post({
+        'content': 'record',
+        'format': 'json',
+        'type': 'flat',
+        'overwriteBehavior': 'normal',
+        'forceAutoNumber': 'false',
+        'data': jsonEncode(payload),
+        'returnContent': 'count',
+        'returnFormat': 'json',
+      }, const Duration(seconds: 45));
 
       debugPrint('REDCap Sync EMA Status [${response.statusCode}]: ${response.body}');
 
@@ -461,7 +488,7 @@ class RedCapService {
     final random = answered && prompt.kind == EmaKind.random;
     return {
       "record_id": participantId,
-      "redcap_event_name": syncEventName,
+      ..._eventField(),
       "redcap_repeat_instrument": "healthy_tracker",
       "redcap_repeat_instance": instance,
       "entry_type": "5",
@@ -502,12 +529,12 @@ class RedCapService {
         return false;
       }
 
-      var request = http.MultipartRequest('POST', Uri.parse(redcapUrl));
-      request.fields['token'] = apiToken;
+      var request = http.MultipartRequest('POST', Uri.parse(_settings.url));
+      request.fields['token'] = _settings.token;
       request.fields['content'] = 'file';
       request.fields['action'] = 'import';
       request.fields['record'] = recordId;
-      request.fields['event'] = syncEventName;
+      if (_settings.recordsEvent.isNotEmpty) request.fields['event'] = _settings.recordsEvent;
       request.fields['field'] = 'act_video';
       request.fields['repeat_instance'] = instanceNumber.toString();
 
@@ -523,8 +550,7 @@ class RedCapService {
       );
 
       debugPrint('    Enviando petición MultipartRequest...');
-      var streamedResponse = await request.send().timeout(const Duration(minutes: 5));
-      var response = await http.Response.fromStream(streamedResponse);
+      var response = await _send(request, const Duration(minutes: 5));
 
       debugPrint('    Respuesta REDCap [${response.statusCode}]: ${response.body}');
 
@@ -548,12 +574,12 @@ class RedCapService {
     required File imageFile,
   }) async {
     try {
-      var request = http.MultipartRequest('POST', Uri.parse(redcapUrl));
-      request.fields['token'] = apiToken;
+      var request = http.MultipartRequest('POST', Uri.parse(_settings.url));
+      request.fields['token'] = _settings.token;
       request.fields['content'] = 'file';
       request.fields['action'] = 'import';
       request.fields['record'] = recordId;
-      request.fields['event'] = syncEventName;
+      if (_settings.recordsEvent.isNotEmpty) request.fields['event'] = _settings.recordsEvent;
       request.fields['field'] = 'meal_photo';
       request.fields['repeat_instance'] = instanceNumber.toString();
 
@@ -566,8 +592,7 @@ class RedCapService {
       );
 
       debugPrint('Enviando imagen a REDCap (Instancia #$instanceNumber, archivo: ${imageFile.path})...');
-      var streamedResponse = await request.send();
-      var response = await http.Response.fromStream(streamedResponse);
+      var response = await _send(request, const Duration(minutes: 5));
 
       debugPrint('REDCap Upload Photo (Instancia $instanceNumber) Status [${response.statusCode}]: ${response.body}');
       return response.statusCode == 200;
