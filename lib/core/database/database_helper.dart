@@ -222,6 +222,12 @@ class DatabaseHelper {
     }
   }
 
+  /// Todos los alimentos de BEDCA (para buscarlos en memoria sin tildes).
+  Future<List<Map<String, dynamic>>> allFoods() async {
+    final db = await instance.database;
+    return db.query('foods', orderBy: 'name');
+  }
+
   /// Búsqueda de actividades genéricas con filtro opcional de códigos asignados
   Future<List<Map<String, dynamic>>> searchGenericActivities(
     String query, {
@@ -302,6 +308,32 @@ class DatabaseHelper {
   Future<int> insertSleepingLog(Map<String, dynamic> row) async {
     final db = await instance.database;
     return await db.insert('sleeping_logs', row);
+  }
+
+  /// Último registro de sueño del tipo [sleepType] (sus horas son las
+  /// habituales del participante), o null.
+  Future<Map<String, dynamic>?> lastSleepingLog(String participantId, String sleepType) async {
+    final db = await instance.database;
+    final rows = await db.query(
+      'sleeping_logs',
+      where: 'participant_id = ? AND sleep_type = ?',
+      whereArgs: [participantId, sleepType],
+      orderBy: 'end_time DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Comidas más recientes del participante, de la última a la primera.
+  Future<List<Map<String, dynamic>>> recentEatingLogs(String participantId, {int limit = 30}) async {
+    final db = await instance.database;
+    return db.query(
+      'eating_logs',
+      where: 'participant_id = ?',
+      whereArgs: [participantId],
+      orderBy: 'start_time DESC',
+      limit: limit,
+    );
   }
 
   /// Guarda o actualiza la configuración descargada desde REDCap en el onboarding

@@ -149,7 +149,8 @@ class EmaService {
     final expiry = prompt.expiresTime.difference(prompt.scheduledTime);
     if (prompt.kind == EmaKind.sleep && config != null && config.unlockDetection && MorningWatcher.supported) {
       final day = prompt.scheduledTime;
-      final watchFrom = DateTime(day.year, day.month, day.day).add(Duration(minutes: config.morningWatchMinute));
+      // Hora de reloj (no minutos reales desde medianoche): el 25/10 el día tiene 25 h.
+      final watchFrom = DateTime(day.year, day.month, day.day, 0, config.morningWatchMinute);
       final watched = watchFrom.isBefore(prompt.scheduledTime) &&
           await MorningWatcher.schedule(
             promptId: prompt.id!,

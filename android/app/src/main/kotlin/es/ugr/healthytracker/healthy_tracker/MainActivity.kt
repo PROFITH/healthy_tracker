@@ -45,6 +45,25 @@ class MainActivity : FlutterActivity() {
                         result.success(launchPayload)
                         launchPayload = null
                     }
+                    "usageAccess" -> result.success(PhoneUse.hasAccess(this@MainActivity))
+                    "openUsageAccess" -> {
+                        PhoneUse.openSettings(this@MainActivity)
+                        result.success(null)
+                    }
+                    "phoneEvents" -> {
+                        val from = call.argument<Number>("from")!!.toLong()
+                        val to = call.argument<Number>("to")!!.toLong()
+                        val context = applicationContext
+                        // Leer el registro de uso puede tardar: fuera del hilo principal.
+                        Thread {
+                            val events = try {
+                                PhoneUse.events(context, from, to)
+                            } catch (e: Exception) {
+                                emptyList()
+                            }
+                            runOnUiThread { result.success(events) }
+                        }.start()
+                    }
                     else -> result.notImplemented()
                 }
             }

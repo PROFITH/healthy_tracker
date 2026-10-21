@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/database/compendium_repository.dart';
 import '../../../core/database/database_helper.dart';
+import '../../ema/time_range_field.dart';
 import '../../compendium/compendium_picker.dart';
 
 /// Registro manual de una actividad física desde la pantalla principal. La
@@ -20,10 +21,14 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
   CompendiumActivity? _activity;
 
   // Marcas temporales (Inicio y Fin)
-  DateTime _startDate = DateTime.now();
-  TimeOfDay _startTime = TimeOfDay.now();
-  DateTime _endDate = DateTime.now();
-  TimeOfDay _endTime = TimeOfDay.now();
+  // Hoy, acabando ahora: el participante solo ajusta las horas.
+  late DateTime _end = _roundedNow();
+  late DateTime _start = _end.subtract(const Duration(minutes: 30));
+
+  static DateTime _roundedNow() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, now.hour, now.minute - now.minute % 5);
+  }
 
   // Escala Likert de Intensidad (0 a 10)
   double _intensityLikert = 3.0;
@@ -48,31 +53,6 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
     if (picked != null && mounted) setState(() => _activity = picked);
   }
 
-  Future<void> _selectDateTime(bool isStart) async {
-    final DateTime? pickedDate = await showDatePicker(
-      context: context,
-      initialDate: isStart ? _startDate : _endDate,
-      firstDate: DateTime(2024),
-      lastDate: DateTime(2030),
-    );
-
-    if (pickedDate == null || !mounted) return;
-
-    final TimeOfDay? pickedTime = await showTimePicker(context: context, initialTime: isStart ? _startTime : _endTime);
-
-    if (pickedTime != null && mounted) {
-      setState(() {
-        if (isStart) {
-          _startDate = pickedDate;
-          _startTime = pickedTime;
-        } else {
-          _endDate = pickedDate;
-          _endTime = pickedTime;
-        }
-      });
-    }
-  }
-
   String _getIntensityLabel(int value) {
     if (value == 0) return '0 - Reposo absoluto / Nada de esfuerzo';
     if (value <= 2) return '$value - Esfuerzo muy suave / Ligero';
@@ -89,17 +69,11 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
       return;
     }
 
-    final startDateTime = DateTime(
-      _startDate.year,
-      _startDate.month,
-      _startDate.day,
-      _startTime.hour,
-      _startTime.minute,
-    );
+    final startDateTime = _start;
 
-    final endDateTime = DateTime(_endDate.year, _endDate.month, _endDate.day, _endTime.hour, _endTime.minute);
+    final endDateTime = _end;
 
-    if (endDateTime.isBefore(startDateTime)) {
+    if (!endDateTime.isAfter(startDateTime)) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('La hora de fin debe ser posterior a la de inicio.')));
@@ -181,30 +155,15 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
               style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _selectDateTime(true),
-                    icon: const Icon(Icons.access_time, color: Colors.green),
-                    label: Text(
-                      'Inicio:\n${_startDate.day}/${_startDate.month} ${_startTime.format(context)}',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _selectDateTime(false),
-                    icon: const Icon(Icons.access_time_filled, color: Colors.green),
-                    label: Text(
-                      'Fin:\n${_endDate.day}/${_endDate.month} ${_endTime.format(context)}',
-                      textAlign: TextAlign.center,
-                    ),
-                  ),
-                ),
-              ],
+            TimeRangeField(
+              start: _start,
+              end: _end,
+              color: Colors.green,
+              allowDayChange: true,
+              onChanged: (start, end) => setState(() {
+                _start = start;
+                _end = end;
+              }),
             ),
 
             const Divider(height: 32),
