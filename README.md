@@ -62,9 +62,15 @@ flutter pub get
 
 ### 3. Run the application
 
+The REDCap API token is never written in the code: pass it when building (the URL defaults to `https://redcap.ugr.es/api/`; another one with `--dart-define=REDCAP_URL=...`).
+
 ```bash
-flutter run
+flutter run --dart-define=REDCAP_TOKEN=<project token>
+# APK for a participant's phone:
+flutter build apk --release --dart-define=REDCAP_TOKEN=<project token>
 ```
+
+The participant's record needs the `onboarding_config` form of Day 0 filled in REDCap (forms enabled and the devices for the non-wear log) before the app's first start. On Android, sleep times come from the phone once the participant allows **Acceso a datos de uso** (see [docs/forms.md](docs/forms.md)); prompts are set in the app (see [docs/ema.md](docs/ema.md)).
 
 ---
 
