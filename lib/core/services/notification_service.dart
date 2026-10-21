@@ -93,6 +93,8 @@ class NotificationService {
         priority: Priority.high,
         category: AndroidNotificationCategory.reminder,
         visibility: NotificationVisibility.public,
+        // Sigue en la barra al tocarla, hasta contestar o caducar.
+        autoCancel: false,
         timeoutAfter: expiry?.inMilliseconds,
       );
 
@@ -103,7 +105,8 @@ class NotificationService {
   );
 
   /// Programa un aviso para el instante [when] (hora absoluta).
-  /// En Android la notificación desaparece sola al caducar ([expiry]).
+  /// En Android la notificación se queda en la barra, también al tocarla,
+  /// hasta que el aviso se contesta ([cancelEmaPrompt]) o caduca ([expiry]).
   Future<void> scheduleEmaPrompt({
     required int promptId,
     required DateTime when,

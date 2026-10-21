@@ -12,6 +12,11 @@ class DatabaseHelper {
 
   DatabaseHelper._init();
 
+  // La pantalla principal pide la base de datos desde varios sitios a la vez
+  // al arrancar (resumen de hoy, avisos, envío a Drive). sqflite devuelve la
+  // misma conexión para la misma ruta, y _migrate tolera que otra apertura
+  // añada una columna primero; no se memoriza la apertura porque en las
+  // pruebas una espera iniciada en la zona de los widgets no termina nunca.
   Future<Database> get database async {
     if (_database != null) return _database!;
     _database = await _initDB('healthy_tracker.db');
@@ -176,8 +181,12 @@ class DatabaseHelper {
         for (final row in await db.rawQuery('PRAGMA table_info($table)')) row['name'].toString(),
       };
       for (final entry in columns.entries) {
-        if (!existing.contains(entry.key)) {
+        if (existing.contains(entry.key)) continue;
+        try {
           await db.execute('ALTER TABLE $table ADD COLUMN ${entry.key} ${entry.value}');
+        } on DatabaseException catch (e) {
+          // Otra apertura de la misma base de datos la añadió primero.
+          if (!e.toString().contains('duplicate column')) rethrow;
         }
       }
     }
@@ -411,6 +420,30 @@ class DatabaseHelper {
     }
 
     return ['Muñeca dominante', 'Muslo']; // Fallback por defecto
+  }
+
+  /// Cuántos registros tiene el participante el día de [day], para el resumen
+  /// de la pantalla principal: comidas, actividades y retiradas que empiezan
+  /// ese día, sueños que acaban ese día y avisos contestados ese día.
+  Future<Map<String, int>> countsOn(String participantId, DateTime day) async {
+    final db = await instance.database;
+    final from = DateTime(day.year, day.month, day.day).toIso8601String();
+    final to = DateTime(day.year, day.month, day.day + 1).toIso8601String();
+    Future<int> count(String table, String column, [String extra = '']) async {
+      final rows = await db.rawQuery(
+        'SELECT COUNT(*) AS n FROM $table WHERE participant_id = ? AND $column >= ? AND $column < ?$extra',
+        [participantId, from, to],
+      );
+      return Sqflite.firstIntValue(rows) ?? 0;
+    }
+
+    return {
+      'eating': await count('eating_logs', 'start_time'),
+      'sleeping': await count('sleeping_logs', 'end_time'),
+      'generic': await count('generic_activity_logs', 'start_time'),
+      'non_wear': await count('non_wear_logs', 'start_time'),
+      'ema': await count('ema_prompts', 'answered_time', " AND status = 'answered' AND kind != 'test'"),
+    };
   }
 
   /// Cierra la conexión a la base de datos y resetea la instancia en memoria (útil para tests)

@@ -15,6 +15,7 @@ import 'package:healthy_tracker/core/network/redcap_settings.dart';
 import 'package:healthy_tracker/features/home/home_screen.dart';
 import 'package:healthy_tracker/features/onboarding/onboarding_screen.dart';
 import 'package:healthy_tracker/features/settings/redcap_settings_screen.dart';
+import 'package:healthy_tracker/features/settings/study_settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -241,7 +242,10 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(800, 2400));
       await tester.pumpWidget(const MaterialApp(home: OnboardingScreen()));
 
-      expect(find.text('Sin REDCap'), findsOneWidget);
+      // Las dos conexiones, al mismo nivel y sin conectar.
+      expect(find.text('Sin conectar'), findsNWidgets(2));
+      expect(find.byKey(const ValueKey('connection_redcap')), findsOneWidget);
+      expect(find.byKey(const ValueKey('connection_drive')), findsOneWidget);
       expect(find.text('Sincronizar e Iniciar Estudio'), findsNothing);
       expect(tester.widget<TextField>(find.byKey(const ValueKey('onboarding_devices'))).controller!.text, 'Muñeca, Muslo');
 
@@ -258,7 +262,8 @@ void main() {
       expect(saved.enableEating, isFalse);
       expect(saved.enableNonWear && saved.enableGenericActivity && saved.enableSleeping, isTrue);
       expect(saved.nonWearDevices, ['Muñeca', 'Muslo', 'Pecho']);
-      expect(find.text('Te damos la bienvenida a HealthyTracker'), findsOneWidget);
+      // Sin avisos ni comida, el tutorial empieza por «Me he quitado el dispositivo».
+      expect(find.textContaining('Cuándo: cada vez que te quites'), findsOneWidget);
     });
 
     testWidgets('con REDCap, si no hay conexión, dice por qué', (tester) async {
@@ -283,7 +288,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(800, 2400));
       await tester.pumpWidget(const MaterialApp(home: OnboardingScreen()));
 
-      expect(find.text('REDCap: minerva.ugr.es · token ••••CDEF'), findsOneWidget);
+      expect(find.text('minerva.ugr.es · token ••••CDEF'), findsOneWidget);
+      expect(find.text('Sin conectar'), findsOneWidget); // solo Google Drive
       expect(find.text('Iniciar estudio sin REDCap'), findsNothing);
 
       await tester.enterText(find.byKey(const ValueKey('onboarding_id')), '99');
@@ -293,7 +299,7 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('onboarding_without_redcap')));
       await tester.pump();
-      expect(find.textContaining('se envían a REDCap con'), findsOneWidget);
+      expect(find.textContaining('Los avisos se ajustan después en'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('onboarding_start_local')));
       await pumpUntil(tester, find.text('Cómo usar la app'));
       await tester.pumpAndSettle();
@@ -347,10 +353,13 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('home_sync')));
       await pumpUntil(tester, find.text('Sin conexión con REDCap'));
       expect(find.textContaining('Hay 2 registros guardados en este móvil'), findsOneWidget);
-      expect(find.textContaining('→ «Conexión con REDCap»'), findsOneWidget);
+      expect(find.textContaining('→ «Ajustes del estudio» → «Conexiones»'), findsOneWidget);
       expect(calls, 0);
 
       await tester.tap(find.byKey(const ValueKey('sync_configure')));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudySettingsScreen), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('connection_redcap')));
       await tester.pumpAndSettle();
       expect(find.byType(RedcapSettingsScreen), findsOneWidget);
     });
@@ -388,7 +397,7 @@ void main() {
       expect(find.byType(RedcapSettingsScreen), findsOneWidget);
     });
 
-    testWidgets('el menú tiene «Ver tutorial» y «Conexión con REDCap»', (tester) async {
+    testWidgets('el menú tiene «Ver tutorial», el tema y «Ajustes del estudio» con las dos conexiones', (tester) async {
       SharedPreferences.setMockInitialValues({});
       RedcapSettings.instance = RedcapSettings(fallbackToken: '');
       await tester.binding.setSurfaceSize(const Size(800, 2400));
@@ -397,7 +406,17 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('home_menu')));
       await tester.pumpAndSettle();
       expect(find.text('Ver tutorial'), findsOneWidget);
-      await tester.tap(find.text('Conexión con REDCap'));
+      expect(find.text('Tema claro u oscuro'), findsOneWidget);
+      expect(find.text('Conexión con REDCap'), findsNothing); // ya no es un punto del menú del participante
+      await tester.tap(find.text('Ajustes del estudio'));
+      await tester.pumpAndSettle();
+      expect(find.byType(StudySettingsScreen), findsOneWidget);
+      expect(find.text('R4H_001'), findsOneWidget);
+      expect(find.text('REDCap'), findsOneWidget);
+      expect(find.text('Google Drive'), findsOneWidget);
+      expect(find.text('Sin conectar'), findsNWidgets(2));
+      expect(find.textContaining('se guardan solo en este móvil'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('connection_redcap')));
       await tester.pumpAndSettle();
       expect(find.byType(RedcapSettingsScreen), findsOneWidget);
     });

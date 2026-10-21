@@ -8,11 +8,11 @@ During the free-living days the app sends four kinds of notifications. They give
 | Meal | 13:00 and 21:00 | The meal form | Meal type, start and end, photo, foods and amounts (BEDCA, Open Food Facts search or barcode) |
 | Exercise | 20:00 | "¿Has hecho ejercicio físico hoy?" | Yes/no; for each session: activity from the full Compendium, start and end, perceived intensity (0-10), notes |
 | Last | 23:00 | "¿Qué estabas haciendo justo antes de este aviso?" | Same as a random prompt |
-| Random | The rest of the daily total, at random between the first and the last prompt | "¿Qué estabas haciendo justo antes de este aviso?" | Activity from the full Compendium, start and end (proposed: the last 30 minutes), context |
+| Random | The rest of the daily total, at random between the first and the last prompt | "¿Qué estabas haciendo justo antes de este aviso?" | Activity from the full Compendium, start and end (proposed: the 30 minutes before the prompt fired), context |
 
 ## Settings (in the app, not in REDCap)
 
-The research team sets the prompts on the phone at the Day 0 visit: home screen menu → **Ajustes de avisos**. They are stored on the phone (`EmaConfig.save`, SharedPreferences key `ema_settings`). Saving rebuilds the prompts that have not fired yet. REDCap no longer configures prompts; it still sends the non-wear devices (`device_1`-`device_4` or `assigned_devices_json`), which are typed on the first screen when the app runs without REDCap.
+The research team sets the prompts on the phone at the Day 0 visit: home screen menu → **Ajustes del estudio** → **Ajustes de avisos**. They are stored on the phone (`EmaConfig.save`, SharedPreferences key `ema_settings`). Saving rebuilds the prompts that have not fired yet. REDCap no longer configures prompts; it still sends the non-wear devices (`device_1`-`device_4` or `assigned_devices_json`), which are typed on the first screen when the app runs without REDCap.
 
 | Setting | Default | Notes |
 |---|---|---|
@@ -26,7 +26,7 @@ The research team sets the prompts on the phone at the Day 0 visit: home screen 
 | Meal prompts | 13:00, 21:00 | Add or remove times; each change also changes the daily total by one |
 | Days with prompts | 7 | Starting the day after Day 0 |
 | Minimum gap | 45 min | Between consecutive prompts |
-| Minutes to answer (random and last) | 30 | |
+| Minutes to answer (random and last) | 120 | 15 to 240, in steps of 15. Phones that still had the old default of 30 saved are moved to 120 (`EmaConfig.settingsVersion` 2); a value chosen by the team is kept |
 | Minutes to answer (sleep, meal, exercise) | 180 | From the time the prompt actually fired |
 | Proposed recall period | 30 min | The participant can adjust it |
 
@@ -34,7 +34,8 @@ The research team sets the prompts on the phone at the Day 0 visit: home screen 
 
 - The schedule is created when the participant is onboarded (and checked at every app start). It starts the day after onboarding (the Day 0 visit) and lasts the configured number of days. Changing the settings later keeps the original first day.
 - The fixed prompts split the window from the first to the last prompt into segments. Random prompts are shared among the segments in proportion to their length, and inside each segment one prompt is drawn at random in each of equal blocks. Random prompts stay at least the minimum gap away from fixed prompts and half of it from the edges of their block, so no two prompts are closer than the minimum gap (the margin shrinks only if the blocks are too short).
-- After the time to answer, prompts are marked as missed; on Android the notification also disappears at that time. Open prompts also appear as cards on the home screen.
+- The notification stays in the tray until the prompt is answered or its time to answer runs out: it is not dismissed by tapping it (`autoCancel` off, also for the sleep prompt posted by `MorningWatcher`), and Android removes it at the deadline (`timeoutAfter`). Answering it, or saving the matching sleep or meal form, cancels it (`EmaService.dismissNotification`). After the time to answer, prompts are marked as missed. Open prompts also appear as «Por contestar» cards on the home screen, with the prompt time and the time left.
+- The proposed recall period counts back from the time the prompt fired, not from when the screen is opened; when the prompt is opened more than 10 minutes later the screen says when it arrived («El aviso llegó a las 10:45.»).
 - Saving a sleep or meal form from the home screen also closes that day's open sleep or meal prompt.
 - Exercise sessions are stored as activity records (`generic_activity_logs`, `source = 'ema_exercise'`) and reach REDCap as Activity entries with `act_source = 2`. Activities already registered that day (any record of `generic_activity_logs` that overlaps the prompt's day) are listed at the top of the exercise prompt so they are not entered twice: with «Sí» no empty session opens, and the participant adds only what is missing or saves with none. `ema_exercise_done` still means whether they exercised that day. Activities registered from the home screen are chosen from the same full Compendium (`act_source = 1`); the activity form no longer has a video field.
 - iOS keeps at most 64 pending notifications per app. The app keeps up to 60 prompts scheduled and schedules the rest at later app starts.
@@ -53,7 +54,7 @@ Limits: iOS cannot detect unlocks, so the sleep prompt fires at 08:00. If Androi
 
 ## Checking notifications on a phone
 
-The menu on the home screen has **Comprobar avisos**: it shows whether notifications and exact alarms are allowed, how many prompts are scheduled, the last scheduling error, and two tests (a notification now, and a real random prompt in one minute that is not sent to REDCap). Use it with the participant at the Day 0 visit.
+Home screen menu → **Ajustes del estudio** → **Comprobar avisos**: it shows whether notifications and exact alarms are allowed, how many prompts are scheduled, the last scheduling error, and two tests (a notification now, and a real random prompt in one minute that is not sent to REDCap). Use it with the participant at the Day 0 visit.
 
 Android release builds need the R8 rules in `android/app/proguard-rules.pro` and `res/raw/keep.xml`. Without them, scheduled notifications never appear (the plugin stores them with Gson, and R8 strips the type information Gson needs), while immediate notifications still work.
 

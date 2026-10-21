@@ -1,0 +1,53 @@
+# Study setup (for the research team)
+
+What the research team does on each phone, and where it is in the app. The participant only sees the home screen, the forms, the prompts and the tutorial; everything the team sets is on the first screen or under the home screen menu (⋮) → **Ajustes del estudio**, which the participant never needs to open.
+
+## First screen («Empezar el estudio»)
+
+1. **Código de participante**: the REDCap record ID (for example `R4H_001`).
+2. **Conexiones (opcional)**: two cards at the same level, **REDCap** and **Google Drive**, each with **Conectar** and its status (`Sin conectar`, or a summary once connected). Set one, both or none here; they can also be set later (see below).
+3. With REDCap connected, **Descargar la configuración y empezar** reads the participant's `onboarding_config` (Day 0 event): which forms are on and the non-wear devices. If the download fails, the screen says why and **Empezar sin REDCap** lets you choose them on the phone.
+4. Without REDCap, choose the forms, type the devices (`Muñeca, Muslo`) and press **Empezar el estudio**.
+
+The tutorial (**Cómo usar la app**) opens once after this screen. Go through it with the participant; they can reopen it from the menu → **Ver tutorial**.
+
+## Connections (Ajustes del estudio → Conexiones)
+
+Both routes get the records to REDCap. They are two options at the same level: set the one the study uses, or both.
+
+| | REDCap | Google Drive |
+|---|---|---|
+| For | Phones that can reach REDCap (the UGR's REDCap only answers from the UGR network or its VPN) | Phones that send from home |
+| What you need | The API URL (`https://minerva.ugr.es/api/` by default) and the project's API token | The study link (script address + key), pasted or read as a QR code; see [drive_upload.md](drive_upload.md) for the script |
+| Where | **Conectar** on the REDCap card → **Conexión con REDCap**: paste the token, **Probar conexión** (it reads the project and its events), choose the configuration and records events, **Guardar** | **Conectar** on the Google Drive card → **Conexión con Google Drive**: **Escanear el código QR del estudio** or paste the link, **Probar envío** (it must answer with the folder's name), **Guardar** |
+| Who sends | The phone, with ⟳ | The phone when the app opens, after each form or prompt, and with ⟳; then lab_protocol_timer sends the Drive folder to REDCap from a computer with the VPN |
+| Turn off | **Quitar token** | **Quitar la conexión con Google Drive** |
+
+What ⟳ does with each combination (the line under the two cards says it):
+
+- **Google Drive connected** (with or without REDCap): ⟳ sends to Google Drive. Records never go to REDCap straight from the phone; lab_protocol_timer takes them there.
+- **Only REDCap connected**: ⟳ sends to REDCap.
+- **Neither**: everything stays on the phone. ⟳ says how many records are waiting and offers **Ajustes del estudio** to connect; they are sent as soon as a connection exists. **Exportar registros a un archivo** gets them out by cable meanwhile.
+
+The REDCap screens are for the team: tokens are shown masked and are never written in the code. The Google Drive screen has no explanation text on purpose (the app is for the participant); this page and [drive_upload.md](drive_upload.md) are the reference.
+
+## Prompts (Ajustes del estudio → Avisos)
+
+- **Ajustes de avisos**: prompts on or off, total per day, times of the fixed prompts, days, minimum gap, time to answer (2 h for «¿Qué estabas haciendo?», 3 h for sleep, meal and exercise, by default) and the proposed recall period. Saving rebuilds the prompts that have not fired yet. Details in [ema.md](ema.md).
+- **Comprobar avisos**: whether notifications and exact alarms are allowed, how many prompts are scheduled, a test notification, a real test prompt in one minute and the unlock test. Do this at the Day 0 visit with the participant.
+
+## Data (Ajustes del estudio → Datos)
+
+- **Exportar registros a un archivo**: everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Format in [export_format.md](export_format.md).
+
+## Theme
+
+Menu → **Tema claro u oscuro**: **Como el teléfono** (default), **Claro** or **Oscuro**. It is the participant's choice and is stored on the phone (`theme_mode`).
+
+## Day 0 visit, step by step
+
+1. Install the APK and open the app.
+2. Type the participant code. Connect Google Drive (scan the study QR code) and/or REDCap, and start.
+3. Go through the tutorial with the participant: the prompts, each form, and that they can register anything at any time from the home screen.
+4. Menu → **Ajustes del estudio** → **Comprobar avisos**: allow notifications and exact alarms, run the test prompt. On Android, open the sleep form once and allow **Acceso a datos de uso**, so bed and wake times are proposed from the phone ([forms.md](forms.md#sleep)).
+5. Register something with them (a meal, for example) and check that ⟳ sends it, or that the file appears in the Drive folder.

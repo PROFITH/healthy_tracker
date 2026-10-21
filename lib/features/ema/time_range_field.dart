@@ -137,7 +137,7 @@ class TimeRangeField extends StatelessWidget {
         Text(
           minutes >= 60 ? '${minutes ~/ 60} h ${minutes % 60} min' : '$minutes min',
           textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.grey.shade700),
+          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
         ),
         if (allowDayChange)
           Row(
@@ -147,7 +147,7 @@ class TimeRangeField extends StatelessWidget {
                 child: Text(
                   days,
                   key: const ValueKey('range_day'),
-                  style: TextStyle(color: Colors.grey.shade700),
+                  style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

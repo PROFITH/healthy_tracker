@@ -1,5 +1,18 @@
 # Forms
 
+## Layout
+
+The four forms of the home screen (**Comida**, **Sueño**, **Actividad**, **Sin dispositivo**) share the same pieces, so the participant learns them once: a list of short questions (`FormSection`: a title such as «¿Desde cuándo hasta cuándo?», an optional one-line hint, and what is tapped), one-tap options as chips, the times as `TimeRangeField`, the perceived effort as `EffortSlider` (0 «Reposo, nada de esfuerzo» to 10 «Máximo», with the label of the chosen value) and one full-width **Guardar** (`SaveButton`). Saving shows «… guardado. ¡Gracias!» and returns to the home screen, whose summary of the day («2 comidas», «1 registro de sueño»…) is refreshed.
+
+Chips show plain labels, but the values stored and sent to REDCap are unchanged. Non-wear form:
+
+| Question | Label shown | Stored value |
+|---|---|---|
+| ¿Qué hiciste mientras tanto? | Sentado o tumbado · Caminar · Correr · Deporte · Otra cosa | `Sentado / Tumbado` · `Caminar` · `Correr` · `Deporte` · `Otros` |
+| ¿Por qué te lo quitaste? | La actividad lo exigía (ducha, piscina...) · Me molestaba · Se me olvidó volver a ponérmelo · Otro motivo | `Obligado por la actividad` · `Molestia` · `Olvido al volver a colocarlo` · `Otro motivo` |
+
+With a single device configured it comes preselected. The activity form offers the participant's four most recent activities as chips before the Compendium search.
+
 ## Times first, the day by default
 
 Every form asks for the times directly (`TimeRangeField`): the day is today, or the day before when the period crosses midnight (going to bed at 23:30 and waking at 07:00). A line under the times shows the days and has **Cambiar día** for an entry made later. Days are calendar days, so the clock change of 25 October 2026 does not move any time by an hour.
@@ -35,18 +48,17 @@ Each food in `foods_json` (`meal_json_data` in REDCap):
 
 ## Tutorial
 
-After the first screen (with or without REDCap) the participant sees **Cómo usar la app** (`TutorialScreen`), built from their configuration: it shows only their forms and, with prompts on, their prompt times. Each form page shows the real form filled in with an example, which cannot be touched, and under each section how to fill it in.
+After the first screen (with or without REDCap) the participant sees **Cómo usar la app** (`TutorialScreen`), built from their configuration. It is short on purpose: it explains the prompts, shows each of the participant's forms filled in with an example (the same screen they will see, which cannot be touched, with no explanations under the sections) and ends by saying they can register anything without waiting for a prompt. The models live in `form_models.dart`; when a form changes, its model changes with it.
 
 | Page | Shown when | Content |
 |---|---|---|
-| Bienvenida | Always | The participant code, the forms they will use, and that everything is saved on the phone without internet |
-| Los avisos del móvil | Prompts on | Days and prompts per day, a model notification, each fixed prompt with its time (the sleep prompt at the first unlock on Android), the random prompts and their window, how long each kind can be answered, and the yellow «Por contestar» cards |
-| Me he quitado el dispositivo | Non-wear on | The form with the participant's devices |
-| Registrar Actividad | Activity on | The form with a Compendium activity, times and effort |
-| Registrar Sueño / Descanso | Sleep on | The form with times proposed from the phone, quality and awakenings |
-| Registrar Comida | Meal on | The form with the photo, meal type and times, two foods in household measures and a note |
-| El aviso de ejercicio | Exercise prompt | The prompt answered «Sí» with one session; with Activity on, above it the jogging from the Activity page as already registered that day |
-| «¿Qué estabas haciendo?» | Random prompts or the last prompt | The prompt with an activity, the recall period and a context |
-| ¡Ya está! | Always | Tips, and how to open the tutorial again |
+| Los avisos del móvil | Prompts on | Days and prompts per day, a model notification, each fixed prompt with its time (the sleep prompt at the first unlock on Android), the random prompts and their window, how long each kind can be answered (the notification stays until then), that missing one is fine, and the «Por contestar» card of the home screen |
+| Contestar «¿Qué estabas haciendo?» | Random prompts or the last prompt | When it arrives and the proposed recall period, and the prompt with an activity, the period and a context |
+| Contestar «¿Has hecho ejercicio hoy?» | Exercise prompt | Its time, and the prompt answered «Sí» with one session; with Activity on, above it the jogging from the Activity page as already registered that day |
+| Me he quitado el dispositivo | Non-wear on | When to use it, and the form with the participant's devices |
+| Registrar actividad | Activity on | When to use it, and the form with a Compendium activity, times and effort |
+| Registrar sueño | Sleep on | When to use it, and the form with times proposed from the phone, quality and awakenings |
+| Registrar comida | Meal on | When to use it, and the form with the photo, meal type and times, three foods in household measures and a note |
+| No hace falta esperar al aviso (¡Ya está! without prompts) | Always | The home screen buttons the participant has, tips, and how to open the tutorial again |
 
 Leaving it in any way (**Empezar**, **Saltar** or back) stores `tutorial_seen = true` (SharedPreferences), so it is shown once; if the app is closed in the middle, it comes back at the next start. A phone that already had a participant when this version was installed also shows it once at the next start that is not opened from a notification. Home screen menu → **Ver tutorial** opens it again at any time.

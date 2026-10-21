@@ -6,23 +6,30 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/constants/app_config.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/text_with_icons.dart';
+import '../ema/ema_banner.dart';
 import '../ema/ema_config.dart';
 import '../ema/ema_prompt.dart';
 import '../ema/ema_service.dart';
 import '../ema/morning_watcher.dart';
+import '../forms/eating/eating_form_screen.dart';
+import '../forms/generic/generic_form_screen.dart';
+import '../forms/non_wear/non_wear_form_screen.dart';
+import '../forms/sleeping/sleeping_form_screen.dart';
 import 'form_models.dart';
 
-/// Páginas del tutorial, en el orden en que se ven.
-enum TutorialPage { welcome, prompts, nonWear, activity, sleep, meal, exercisePrompt, randomPrompt, end }
+/// Páginas del tutorial, en el orden en que se ven: los avisos y cómo se
+/// contestan, los formularios de la pantalla principal y el cierre.
+enum TutorialPage { prompts, randomPrompt, exercisePrompt, nonWear, activity, sleep, meal, end }
 
 /// Tutorial de la app para el participante. Sale una vez tras instalarla, al
 /// empezar el estudio, y se vuelve a abrir desde el menú «Ver tutorial».
 ///
-/// Se construye con la configuración del participante: solo enseña sus
-/// formularios, cada uno con un ejemplo relleno (que no se puede tocar) y
-/// cómo rellenar cada sección; y, si tiene avisos, a qué hora llegan, cuánto
-/// duran y cómo se contestan.
+/// Es corto a propósito: explica los avisos (cuándo llegan, cuánto duran y
+/// cómo se contestan), enseña cada formulario del participante relleno con
+/// un ejemplo y termina recordando que puede registrar lo que quiera sin
+/// esperar a ningún aviso.
 class TutorialScreen extends StatefulWidget {
   final AppStudyConfig config;
 
@@ -53,14 +60,13 @@ class TutorialScreen extends StatefulWidget {
     final ema = config.ema;
     final fixed = ema.fixedPrompts.values;
     return [
-      TutorialPage.welcome,
       if (ema.enabled) TutorialPage.prompts,
+      if (ema.enabled && (ema.randomPerDay > 0 || fixed.contains(FixedPromptKind.last))) TutorialPage.randomPrompt,
+      if (ema.enabled && fixed.contains(FixedPromptKind.exercise)) TutorialPage.exercisePrompt,
       if (config.enableNonWear) TutorialPage.nonWear,
       if (config.enableGenericActivity) TutorialPage.activity,
       if (config.enableSleeping) TutorialPage.sleep,
       if (config.enableEating) TutorialPage.meal,
-      if (ema.enabled && fixed.contains(FixedPromptKind.exercise)) TutorialPage.exercisePrompt,
-      if (ema.enabled && (ema.randomPerDay > 0 || fixed.contains(FixedPromptKind.last))) TutorialPage.randomPrompt,
       TutorialPage.end,
     ];
   }
@@ -95,7 +101,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
     }
   }
 
-  /// "30 minutos", "1 hora", "3 horas" o "1 h 30 min".
+  /// "30 minutos", "1 hora", "2 horas" o "1 h 30 min".
   static String _duration(int minutes) {
     if (minutes < 60) return '$minutes minutos';
     final hours = minutes ~/ 60, rest = minutes % 60;
@@ -110,7 +116,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Cómo usar la app'),
-        backgroundColor: Colors.teal,
+        backgroundColor: AppTheme.seed,
         foregroundColor: Colors.white,
         actions: [
           if (!_last)
@@ -139,6 +145,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
   }
 
   Widget _bottomBar() {
+    final inactive = Theme.of(context).colorScheme.outlineVariant;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 16, 12),
       child: Row(
@@ -169,7 +176,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
                       margin: const EdgeInsets.symmetric(horizontal: 3),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: i == _index ? Colors.teal : Colors.grey.shade400,
+                        color: i == _index ? AppTheme.seed : inactive,
                       ),
                     ),
                 ],
@@ -179,7 +186,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
           FilledButton(
             key: const ValueKey('tutorial_next'),
             onPressed: _next,
-            style: FilledButton.styleFrom(backgroundColor: Colors.teal),
+            style: FilledButton.styleFrom(backgroundColor: AppTheme.seed),
             child: Text(_last ? 'Empezar' : 'Siguiente'),
           ),
         ],
@@ -189,46 +196,37 @@ class _TutorialScreenState extends State<TutorialScreen> {
 
   Widget _page(TutorialPage page) {
     final children = switch (page) {
-      TutorialPage.welcome => _welcome(),
       TutorialPage.prompts => _prompts(),
+      TutorialPage.randomPrompt => _randomPrompt(),
+      TutorialPage.exercisePrompt => _exercisePrompt(),
       TutorialPage.nonWear => _formPage(
           icon: Icons.watch_off,
-          color: Colors.red,
+          color: NonWearFormScreen.color,
           title: 'Me he quitado el dispositivo',
           when: 'cada vez que te quites alguno de los dispositivos: para ducharte, nadar, porque te molesta...',
-          opens: 'Se abre con «Me he quitado el dispositivo» en la pantalla principal.',
-          model: NonWearModel(participantId: _config.participantId, devices: _config.nonWearDevices, now: _now),
+          model: NonWearModel(devices: _config.nonWearDevices, now: _now),
         ),
       TutorialPage.activity => _formPage(
           icon: Icons.directions_run,
-          color: Colors.green,
-          title: 'Registrar Actividad',
+          color: GenericFormScreen.color,
+          title: 'Registrar actividad',
           when: 'cuando hagas ejercicio o una actividad física: caminar, correr, ir en bici, limpiar...',
-          opens: 'Se abre con «Registrar Actividad» en la pantalla principal.',
           model: ActivityModel(now: _now),
         ),
       TutorialPage.sleep => _formPage(
           icon: Icons.bedtime,
-          color: Colors.indigo,
-          title: 'Registrar Sueño / Descanso',
+          color: SleepingFormScreen.color,
+          title: 'Registrar sueño',
           when: 'cada mañana al levantarte, y después de una siesta.',
-          opens: _ema.enabled
-              ? 'Se abre con «Registrar Sueño / Descanso» en la pantalla principal o tocando el aviso de sueño.'
-              : 'Se abre con «Registrar Sueño / Descanso» en la pantalla principal.',
           model: SleepModel(now: _now),
         ),
       TutorialPage.meal => _formPage(
           icon: Icons.restaurant,
-          color: Colors.orange,
-          title: 'Registrar Comida',
+          color: EatingFormScreen.color,
+          title: 'Registrar comida',
           when: 'cada vez que comas, también si picas algo entre horas. Haz la foto antes de empezar.',
-          opens: _ema.enabled && _ema.mealMinutes.isNotEmpty
-              ? 'Se abre con «Registrar Comida» en la pantalla principal o tocando el aviso de comida.'
-              : 'Se abre con «Registrar Comida» en la pantalla principal.',
           model: MealModel(now: _now),
         ),
-      TutorialPage.exercisePrompt => _exercisePrompt(),
-      TutorialPage.randomPrompt => _randomPrompt(),
       TutorialPage.end => _end(),
     };
     return ListView(
@@ -245,7 +243,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
             CircleAvatar(
               radius: 24,
               backgroundColor: color.withValues(alpha: 0.15),
-              child: Icon(icon, color: color, size: 28),
+              child: Icon(icon, color: context.accent(color), size: 28),
             ),
             const SizedBox(width: 12),
             Expanded(child: Text(title, style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold))),
@@ -260,61 +258,22 @@ class _TutorialScreenState extends State<TutorialScreen> {
 
   Widget _item(IconData icon, Color color, String title, String subtitle) => ListTile(
         contentPadding: EdgeInsets.zero,
-        leading: Icon(icon, color: color),
+        leading: Icon(icon, color: context.accent(color)),
         title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: TextWithIcons(subtitle),
       );
-
-  List<Widget> _welcome() => [
-        const Icon(Icons.health_and_safety, size: 72, color: Colors.teal),
-        const SizedBox(height: 12),
-        const Text(
-          'Te damos la bienvenida a HealthyTracker',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Tu código de participante es ${_config.participantId}.',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 15, color: Colors.grey.shade700),
-        ),
-        const SizedBox(height: 20),
-        _paragraph('Durante el estudio vas a apuntar en esta app:'),
-        if (_config.enableNonWear)
-          _item(Icons.watch_off, Colors.red, 'Me he quitado el dispositivo', 'Cuándo te quitas un dispositivo y por qué.'),
-        if (_config.enableGenericActivity)
-          _item(Icons.directions_run, Colors.green, 'Registrar Actividad', 'El ejercicio y la actividad física que hagas.'),
-        if (_config.enableSleeping)
-          _item(Icons.bedtime, Colors.indigo, 'Registrar Sueño / Descanso', 'Cómo has dormido cada noche y las siestas.'),
-        if (_config.enableEating)
-          _item(Icons.restaurant, Colors.orange, 'Registrar Comida', 'Lo que comes y bebes, con una foto del plato.'),
-        if (_ema.enabled)
-          _item(
-            Icons.notifications_active,
-            Colors.deepOrange,
-            'Avisos del móvil',
-            'Varias veces al día te preguntarán qué estás haciendo.',
-          ),
-        const SizedBox(height: 8),
-        _paragraph('Todo se guarda en el móvil al momento, también sin internet.'),
-        _paragraph(
-          'En las páginas siguientes verás cada formulario relleno con un ejemplo y, debajo de cada parte, cómo '
-          'rellenarla. Los ejemplos son solo para mirar: no se pueden tocar.',
-        ),
-        _paragraph('Desliza hacia la izquierda o toca «Siguiente» para avanzar.'),
-      ];
 
   List<Widget> _prompts() {
     final ema = _ema;
     final fixed = ema.fixedPrompts.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
     final unlock = MorningWatcher.supported && ema.unlockDetection;
     final random = EmaService.notificationText(EmaKind.random);
+    final expiry = ema.expiryMinutes;
     return [
       _header(Icons.notifications_active, Colors.deepOrange, 'Los avisos del móvil'),
       _paragraph(
-        'Durante ${ema.days} días (empiezan el día después de instalar la app), el móvil te avisará '
-        '${ema.totalPerDay} veces al día con una notificación como esta. Tócala para contestar:',
+        'Desde mañana y durante ${ema.days} días, el móvil te avisará ${ema.totalPerDay} veces al día con una '
+        'notificación como esta. Tócala para contestar:',
       ),
       NotificationModel(title: random.title, body: random.body),
       const SizedBox(height: 16),
@@ -323,10 +282,8 @@ class _TutorialScreenState extends State<TutorialScreen> {
         switch (prompt.value) {
           FixedPromptKind.sleep => _item(
               Icons.bedtime,
-              Colors.indigo,
-              unlock
-                  ? 'Por la mañana · ¿Qué tal has dormido?'
-                  : '${_clock(prompt.key)} · ¿Qué tal has dormido?',
+              SleepingFormScreen.color,
+              unlock ? 'Por la mañana · ¿Qué tal has dormido?' : '${_clock(prompt.key)} · ¿Qué tal has dormido?',
               unlock
                   ? 'Salta la primera vez que desbloqueas el móvil desde las ${_clock(ema.morningWatchMinute)}; si no '
                       'lo miras antes, a las ${_clock(prompt.key)}. Abre el registro de sueño.'
@@ -334,13 +291,13 @@ class _TutorialScreenState extends State<TutorialScreen> {
             ),
           FixedPromptKind.meal => _item(
               Icons.restaurant,
-              Colors.orange,
+              EatingFormScreen.color,
               '${_clock(prompt.key)} · Registro de comida',
               'Abre el registro de comida.',
             ),
           FixedPromptKind.exercise => _item(
               Icons.directions_run,
-              Colors.green,
+              GenericFormScreen.color,
               '${_clock(prompt.key)} · ¿Has hecho ejercicio hoy?',
               'Contesta sí o no y, si entrenaste, qué hiciste.',
             ),
@@ -360,46 +317,19 @@ class _TutorialScreenState extends State<TutorialScreen> {
         ),
       const SizedBox(height: 8),
       _paragraph(
-        'Tienes ${_duration(ema.expiryMinutes)} para contestar «¿Qué estabas haciendo?» y '
-        '${_duration(ema.fixedExpiryMinutes)} para los de sueño, comida y ejercicio. Después caducan.',
+        'Tienes ${_duration(expiry)} para contestar «¿Qué estabas haciendo?» y '
+        '${_duration(ema.fixedExpiryMinutes)} para los de sueño, comida y ejercicio. La notificación se queda en '
+        'la barra del móvil hasta que contestas o se acaba el tiempo.',
       ),
       _paragraph('Si se te pasa alguno, no pasa nada: contesta el siguiente cuando llegue.', bold: true),
-      _paragraph(
-        'Si abres la app sin tocar la notificación, los avisos por contestar aparecen arriba en amarillo. '
-        'Tócalos para contestar:',
-      ),
-      PendingPromptModel(kind: EmaKind.random, minutesLeft: ema.expiryMinutes > 5 ? ema.expiryMinutes - 5 : ema.expiryMinutes),
-      if (ema.mealMinutes.isNotEmpty)
-        PendingPromptModel(
-          kind: EmaKind.meal,
-          minutesLeft: ema.fixedExpiryMinutes > 30 ? ema.fixedExpiryMinutes - 30 : ema.fixedExpiryMinutes,
+      _paragraph('Si abres la app sin tocar la notificación, los avisos por contestar aparecen arriba:'),
+      IgnorePointer(
+        child: PendingPromptCard(
+          kind: EmaKind.random,
+          scheduledTime: _now.subtract(const Duration(minutes: 5)),
+          remaining: Duration(minutes: expiry > 5 ? expiry - 5 : expiry),
         ),
-    ];
-  }
-
-  List<Widget> _formPage({
-    required IconData icon,
-    required Color color,
-    required String title,
-    required String when,
-    required String opens,
-    required Widget model,
-  }) =>
-      [
-        _header(icon, color, title),
-        _paragraph('Cuándo: $when'),
-        _paragraph(opens),
-        model,
-      ];
-
-  List<Widget> _exercisePrompt() {
-    final minute = _ema.fixedPrompts.entries.firstWhere((e) => e.value == FixedPromptKind.exercise).key;
-    return [
-      _header(Icons.directions_run, Colors.green, 'El aviso de ejercicio'),
-      _paragraph(
-        'Llega cada día a las ${_clock(minute)}. Tienes ${_duration(_ema.fixedExpiryMinutes)} para contestar.',
       ),
-      ExercisePromptModel(now: _now, showLogged: widget.config.enableGenericActivity),
     ];
   }
 
@@ -412,34 +342,91 @@ class _TutorialScreenState extends State<TutorialScreen> {
       if (last) 'la última a las ${_clock(ema.lastMinute)}',
     ].join(' y ');
     return [
-      _header(Icons.notifications_active, Colors.teal, '«¿Qué estabas haciendo?»'),
+      _header(Icons.notifications_active, Colors.teal, 'Contestar «¿Qué estabas haciendo?»'),
       _paragraph(
-        'Llega ${times.isEmpty ? 'a lo largo del día' : times}. Tienes ${_duration(ema.expiryMinutes)} para '
-        'contestar.',
+        'Llega ${times.isEmpty ? 'a lo largo del día' : times}. Busca lo que hacías justo antes del aviso: te '
+        'propone los ${ema.recallMinutes} minutos anteriores, ajústalos si hace falta. Solo lleva unos segundos.',
       ),
       RandomPromptModel(now: _now, recallMinutes: ema.recallMinutes),
     ];
   }
 
-  List<Widget> _end() => [
-        const Icon(Icons.check_circle, size: 72, color: Colors.green),
-        const SizedBox(height: 12),
-        const Text(
-          '¡Ya está!',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 20),
-        _item(Icons.schedule, Colors.teal, 'Apúntalo cuanto antes', 'Mejor en el momento, mientras lo recuerdas.'),
-        _item(Icons.wifi_off, Colors.teal, 'Sin internet también', 'Todo se guarda en el móvil.'),
-        _item(Icons.help_outline, Colors.teal, '¿Dudas o un error?', 'Díselo al equipo del estudio.'),
-        _item(
-          Icons.more_vert,
-          Colors.teal,
-          'Para volver a ver esta guía',
-          'Toca [menu] arriba a la derecha de la pantalla principal y elige «Ver tutorial».',
-        ),
-        const SizedBox(height: 12),
-        _paragraph('Toca «Empezar» para ir a la pantalla principal.'),
+  List<Widget> _exercisePrompt() {
+    final minute = _ema.fixedPrompts.entries.firstWhere((e) => e.value == FixedPromptKind.exercise).key;
+    return [
+      _header(Icons.directions_run, GenericFormScreen.color, 'Contestar «¿Has hecho ejercicio hoy?»'),
+      _paragraph(
+        'Llega cada día a las ${_clock(minute)}. Si no has hecho ejercicio, marca «No» y guarda; si sí, añade '
+        'cada sesión.',
+      ),
+      ExercisePromptModel(now: _now, showLogged: _config.enableGenericActivity),
+    ];
+  }
+
+  List<Widget> _formPage({
+    required IconData icon,
+    required Color color,
+    required String title,
+    required String when,
+    required Widget model,
+  }) =>
+      [
+        _header(icon, color, title),
+        _paragraph('Cuándo: $when'),
+        model,
       ];
+
+  List<Widget> _end() {
+    final ema = _ema.enabled;
+    final buttons = [
+      if (_config.enableEating) (Icons.restaurant, EatingFormScreen.color, 'Comida'),
+      if (_config.enableSleeping) (Icons.bedtime, SleepingFormScreen.color, 'Sueño'),
+      if (_config.enableGenericActivity) (Icons.directions_run, GenericFormScreen.color, 'Actividad'),
+      if (_config.enableNonWear) (Icons.watch_off, NonWearFormScreen.color, 'Sin dispositivo'),
+    ];
+    return [
+      const Icon(Icons.check_circle, size: 72, color: Colors.green),
+      const SizedBox(height: 12),
+      Text(
+        ema ? 'No hace falta esperar al aviso' : '¡Ya está!',
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+      ),
+      const SizedBox(height: 16),
+      _paragraph(
+        ema
+            ? 'Además de contestar los avisos, puedes apuntar lo que quieras en cualquier momento desde los botones '
+                'de la pantalla principal:'
+            : 'Apunta lo que quieras en cualquier momento desde los botones de la pantalla principal:',
+      ),
+      if (buttons.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 16),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final (icon, color, label) in buttons)
+                Chip(
+                  avatar: Icon(icon, color: context.accent(color), size: 20),
+                  label: Text(label),
+                  backgroundColor: context.tint(color),
+                  side: BorderSide.none,
+                ),
+            ],
+          ),
+        ),
+      _item(Icons.schedule, Colors.teal, 'Apúntalo cuanto antes', 'Mejor en el momento, mientras lo recuerdas.'),
+      _item(Icons.wifi_off, Colors.teal, 'Sin internet también', 'Todo se guarda en el móvil.'),
+      _item(Icons.help_outline, Colors.teal, '¿Dudas o un error?', 'Díselo al equipo del estudio.'),
+      _item(
+        Icons.more_vert,
+        Colors.teal,
+        'Para volver a ver esta guía',
+        'Toca [menu] arriba a la derecha de la pantalla principal y elige «Ver tutorial».',
+      ),
+      const SizedBox(height: 12),
+      _paragraph('Toca «Empezar» para ir a la pantalla principal.'),
+    ];
+  }
 }

@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/export/drive_upload.dart';
+import '../../core/theme/app_theme.dart';
 import '../forms/eating/barcode_scanner_modal.dart';
 
-/// «Envío a Google Drive»: la dirección del script del estudio y su clave.
-/// Con ellas, cada vez que se abre la app el móvil envía a la carpeta de
-/// Drive lo que aún no ha salido de él, y ⟳ envía ahí en lugar de a REDCap.
-/// Devuelve true al guardar o quitar.
+/// «Conexión con Google Drive»: la dirección del script del estudio y su
+/// clave, pegadas o leídas del código QR del estudio. Con ellas, cada vez que
+/// se abre la app el móvil envía a la carpeta de Drive lo que aún no ha
+/// salido de él, y ⟳ envía ahí en lugar de a REDCap. Cómo se prepara el
+/// script: docs/drive_upload.md. Devuelve true al guardar o quitar.
 class DriveUploadScreen extends StatefulWidget {
   const DriveUploadScreen({super.key});
 
@@ -115,7 +117,7 @@ class _DriveUploadScreenState extends State<DriveUploadScreen> {
     await _settings.save(url: _urlController.text, key: _keyController.text);
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Envío a Google Drive guardado.'), backgroundColor: Colors.teal),
+      const SnackBar(content: Text('Conexión con Google Drive guardada.'), backgroundColor: Colors.teal),
     );
     Navigator.of(context).pop(true);
   }
@@ -137,21 +139,13 @@ class _DriveUploadScreenState extends State<DriveUploadScreen> {
     final lastError = DriveUpload.lastError;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Envío a Google Drive'),
+        title: const Text('Conexión con Google Drive'),
         backgroundColor: Colors.teal,
         foregroundColor: Colors.white,
       ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
-            'Para cuando el móvil no puede llegar a REDCap. Cada vez que se abre la app, los registros que aún no '
-            'han salido del móvil, con sus fotos, se envían a la carpeta de Google Drive del estudio. Desde allí, '
-            'lab_protocol_timer los pasa a REDCap en el ordenador.\n\n'
-            'La dirección y la clave salen del script del estudio: con ellas solo se pueden guardar archivos en la '
-            'carpeta, no leerlos. El enlace del estudio, o su código QR, trae las dos.',
-          ),
-          const SizedBox(height: 16),
           OutlinedButton.icon(
             key: const ValueKey('drive_scan'),
             onPressed: _scan,
@@ -219,13 +213,13 @@ class _DriveUploadScreenState extends State<DriveUploadScreen> {
           if (_ok != null)
             Card(
               key: const ValueKey('drive_check_ok'),
-              color: Colors.green.shade50,
+              color: context.tint(Colors.green),
               child: ListTile(leading: const Icon(Icons.check_circle, color: Colors.green), title: Text(_ok!)),
             ),
           if (_error != null)
             Card(
               key: const ValueKey('drive_check_error'),
-              color: Colors.red.shade50,
+              color: context.tint(Colors.red),
               child: ListTile(
                 leading: const Icon(Icons.error, color: Colors.red),
                 title: Text(_error!.message),
@@ -244,17 +238,17 @@ class _DriveUploadScreenState extends State<DriveUploadScreen> {
             TextButton(
               key: const ValueKey('drive_clear'),
               onPressed: _clear,
-              child: const Text('Quitar el envío a Google Drive'),
+              child: const Text('Quitar la conexión con Google Drive'),
             ),
           ],
           if (_settings.isConfigured) ...[
             const SizedBox(height: 16),
             Text(
               lastSent == null ? 'Aún no se ha enviado nada.' : 'Último envío: ${_when(lastSent)}.',
-              style: TextStyle(color: Colors.grey.shade700),
+              style: context.hintStyle,
             ),
             if (lastError != null)
-              Text('Último intento: ${lastError.message}', style: TextStyle(color: Colors.red.shade700)),
+              Text('Último intento: ${lastError.message}', style: TextStyle(color: context.accent(Colors.red))),
           ],
         ],
       ),

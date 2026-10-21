@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_theme.dart';
 import 'food_units.dart';
 
 /// Lo que devuelve la hoja de cantidad: el alimento guardado, o que se quitó.
@@ -102,7 +103,7 @@ class _FoodAmountSheetState extends State<_FoodAmountSheet> {
             Text(_item.name, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             Text(
               kcal == null ? source : '$source · ${kcal.round()} kcal / 100 g',
-              style: TextStyle(color: Colors.grey.shade700),
+              style: context.hintStyle,
             ),
             const SizedBox(height: 16),
             const Text('¿Cuánto?', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -185,7 +186,7 @@ class _FoodAmountSheetState extends State<_FoodAmountSheet> {
                 child: Text(
                   '≈ ${energy.round()} kcal${_item.gramsEstimated ? ' (estimado)' : ''}',
                   textAlign: TextAlign.end,
-                  style: TextStyle(color: Colors.grey.shade700),
+                  style: context.hintStyle,
                 ),
               ),
             const SizedBox(height: 16),

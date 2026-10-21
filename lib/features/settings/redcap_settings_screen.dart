@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import '../../core/network/redcap_settings.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
 
@@ -199,7 +200,7 @@ class _RedcapSettingsScreenState extends State<RedcapSettingsScreen> {
     final connected = _settings.hasToken;
     return Card(
       key: const ValueKey('redcap_status'),
-      color: connected ? Colors.teal.shade50 : Colors.grey.shade100,
+      color: connected ? context.tint(Colors.teal) : null,
       child: ListTile(
         leading: Icon(connected ? Icons.cloud_done : Icons.phone_android, color: Colors.teal),
         title: Text(connected ? 'Los registros se envían a REDCap' : 'Sin REDCap: todo se guarda en este móvil'),
@@ -288,7 +289,7 @@ class _RedcapSettingsScreenState extends State<RedcapSettingsScreen> {
     if (project != null) {
       return Card(
         key: const ValueKey('redcap_check_ok'),
-        color: Colors.green.shade50,
+        color: context.tint(Colors.green),
         child: ListTile(
           leading: const Icon(Icons.check_circle, color: Colors.green),
           title: Text('Proyecto: ${project.title.isEmpty ? '(sin título)' : project.title}'),
@@ -303,7 +304,7 @@ class _RedcapSettingsScreenState extends State<RedcapSettingsScreen> {
     if (_error != null) {
       return Card(
         key: const ValueKey('redcap_check_error'),
-        color: Colors.red.shade50,
+        color: context.tint(Colors.red),
         child: ListTile(
           leading: const Icon(Icons.error_outline, color: Colors.red),
           title: const Text('No se pudo conectar'),
@@ -386,7 +387,7 @@ class _RedcapSettingsScreenState extends State<RedcapSettingsScreen> {
         const SizedBox(height: 4),
         Text(
           '«Probar conexión» los busca en el proyecto para elegirlos de una lista.',
-          style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+          style: context.hintStyle,
         ),
       ],
     );

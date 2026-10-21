@@ -8,6 +8,7 @@ import 'core/export/drive_upload.dart';
 import 'core/network/redcap_settings.dart';
 import 'core/services/notification_service.dart';
 import 'core/storage/app_files.dart';
+import 'core/theme/app_theme.dart';
 import 'features/ema/ema_config.dart';
 import 'features/ema/ema_router.dart';
 import 'features/ema/ema_service.dart';
@@ -36,6 +37,8 @@ void main() async {
   await RedcapSettings.instance.load();
   // Envío a Google Drive configurado en la app (opcional)
   await DriveUploadSettings.instance.load();
+  // Tema claro u oscuro elegido por el participante
+  await AppTheme.load();
   final String? savedConfigJson = prefs.getString('saved_study_config');
 
   AppStudyConfig? initialConfig;
@@ -92,18 +95,20 @@ class HealthyTrackerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'HealthyTracker',
-      navigatorKey: navigatorKey,
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.teal),
-        useMaterial3: true,
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppTheme.mode,
+      builder: (context, mode, _) => MaterialApp(
+        title: 'HealthyTracker',
+        navigatorKey: navigatorKey,
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light(),
+        darkTheme: AppTheme.dark(),
+        themeMode: mode,
+        // 2. Si ya hay configuración, arranca directo en HomeScreen; si no, en OnboardingScreen
+        home: initialConfig != null
+            ? HomeScreen(config: initialConfig!, showTutorial: showTutorial)
+            : const OnboardingScreen(),
       ),
-      // 2. Si ya hay configuración, arranca directo en HomeScreen; si no, en OnboardingScreen
-      home: initialConfig != null
-          ? HomeScreen(config: initialConfig!, showTutorial: showTutorial)
-          : const OnboardingScreen(),
     );
   }
 }

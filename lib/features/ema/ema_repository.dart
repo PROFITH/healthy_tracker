@@ -116,10 +116,16 @@ class EmaRepository {
   /// Al guardar un formulario de sueño o comida: cierra el aviso con el que
   /// se abrió ([promptId]) o, si se rellenó desde la pantalla principal, el
   /// aviso de ese tipo que siga abierto.
-  Future<bool> completeForForm(String participantId, EmaKind kind, DateTime when, {int? promptId}) async {
-    if (promptId != null && await complete(promptId, when)) return true;
+  Future<bool> completeForForm(String participantId, EmaKind kind, DateTime when, {int? promptId}) async =>
+      await closeForForm(participantId, kind, when, promptId: promptId) != null;
+
+  /// Como [completeForForm], pero devuelve el id del aviso cerrado (para
+  /// quitar su notificación), o null si no había ninguno abierto.
+  Future<int?> closeForForm(String participantId, EmaKind kind, DateTime when, {int? promptId}) async {
+    if (promptId != null && await complete(promptId, when)) return promptId;
     final open = await openPromptOfKind(participantId, kind, when);
-    return open != null && await complete(open.id!, when);
+    if (open != null && await complete(open.id!, when)) return open.id;
+    return null;
   }
 
   /// Guarda la respuesta de un aviso aleatorio si sigue abierto.

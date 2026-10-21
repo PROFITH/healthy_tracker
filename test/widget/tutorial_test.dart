@@ -3,6 +3,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:healthy_tracker/core/constants/app_config.dart';
+import 'package:healthy_tracker/core/widgets/effort_slider.dart';
+import 'package:healthy_tracker/core/widgets/save_button.dart';
+import 'package:healthy_tracker/features/ema/ema_banner.dart';
 import 'package:healthy_tracker/features/ema/ema_config.dart';
 import 'package:healthy_tracker/features/home/home_screen.dart';
 import 'package:healthy_tracker/features/tutorial/form_models.dart';
@@ -66,46 +69,38 @@ void main() {
     }
   }
 
-  test('las páginas salen de la configuración del participante', () {
+  test('las páginas salen de la configuración del participante: avisos, formularios y cierre', () {
     expect(TutorialScreen.pagesFor(studyConfig()), [
-      TutorialPage.welcome,
       TutorialPage.prompts,
+      TutorialPage.randomPrompt,
+      TutorialPage.exercisePrompt,
       TutorialPage.nonWear,
       TutorialPage.activity,
       TutorialPage.sleep,
       TutorialPage.meal,
-      TutorialPage.exercisePrompt,
-      TutorialPage.randomPrompt,
       TutorialPage.end,
     ]);
     expect(
       TutorialScreen.pagesFor(studyConfig(ema: const EmaConfig.disabled(), nonWear: false, meal: false)),
-      [TutorialPage.welcome, TutorialPage.activity, TutorialPage.sleep, TutorialPage.end],
+      [TutorialPage.activity, TutorialPage.sleep, TutorialPage.end],
     );
     // Sin aviso de ejercicio (coincide con el de sueño) y sin avisos al azar:
     // queda el último del día, que es «¿Qué estabas haciendo?».
     const noExercise = EmaConfig(exerciseMinute: 8 * 60, totalPerDay: 4);
     expect(noExercise.randomPerDay, 0);
     expect(TutorialScreen.pagesFor(studyConfig(ema: noExercise, nonWear: false, activity: false)), [
-      TutorialPage.welcome,
       TutorialPage.prompts,
+      TutorialPage.randomPrompt,
       TutorialPage.sleep,
       TutorialPage.meal,
-      TutorialPage.randomPrompt,
       TutorialPage.end,
     ]);
   });
 
-  testWidgets('enseña cada formulario relleno, los avisos y cómo volver a verlo', (tester) async {
+  testWidgets('explica los avisos, enseña cada formulario y acaba diciendo que no hace falta esperar', (tester) async {
     await open(tester, studyConfig());
 
-    // Bienvenida
-    expectTexts(['Te damos la bienvenida a HealthyTracker', 'Tu código de participante es R4H_001.']);
-    expectTexts(['Me he quitado el dispositivo', 'Registrar Actividad', 'Registrar Sueño / Descanso', 'Registrar Comida']);
-    expect(find.text('Anterior'), findsNothing);
-
-    // Avisos: horas de los ajustes, plazos, que perder uno no pasa nada y la tarjeta «Por contestar»
-    await next(tester);
+    // Avisos: horas de los ajustes, 2 horas para contestar, que perder uno no pasa nada y «Por contestar»
     expectTexts([
       'Los avisos del móvil',
       '08:00 · ¿Qué tal has dormido?',
@@ -114,92 +109,39 @@ void main() {
       '20:00 · ¿Has hecho ejercicio hoy?',
       '23:00 · ¿Qué estabas haciendo?',
       '1 aviso a una hora al azar',
-      'Por contestar: aviso rápido',
-      'Por contestar: registro de comida',
-      '¿Qué estabas haciendo?',
+      'Por contestar: ¿Qué estabas haciendo?',
+      'Aviso de las 11:55 · te quedan 1 h 55 min',
     ]);
-    expect(find.textContaining('Durante 7 días'), findsOneWidget);
+    expect(find.textContaining('durante 7 días'), findsOneWidget);
     expect(find.textContaining('6 veces al día'), findsOneWidget);
-    expect(find.textContaining('Tienes 30 minutos para contestar «¿Qué estabas haciendo?» y 3 horas'), findsOneWidget);
+    expect(find.textContaining('Tienes 2 horas para contestar «¿Qué estabas haciendo?» y 3 horas'), findsOneWidget);
     expect(find.text('Si se te pasa alguno, no pasa nada: contesta el siguiente cuando llegue.'), findsOneWidget);
+    expect(find.byType(PendingPromptCard), findsOneWidget);
+    expect(find.text('Anterior'), findsNothing);
+    // Ya no hay página de bienvenida ni explicaciones bajo cada sección.
+    expect(find.textContaining('bienvenida'), findsNothing);
 
-    // «Me he quitado el dispositivo»: mismas secciones, ejemplo y cómo rellenarlas
+    // «¿Qué estabas haciendo?»: los minutos previos de los ajustes
     await next(tester);
     expectTexts([
-      'Tiempo Sin Dispositivo (R4H_001)',
-      '1. Dispositivo(s) retirado(s):',
-      '2. Periodo de retirada (Inicio y Fin):',
-      '3. Tipo de actividad realizada sin el sensor:',
-      '4. Intensidad percibida de la actividad (0 a 10):',
-      '5. Motivo principal de retirada:',
-      '6. Observaciones adicionales (Opcional):',
-      'Muñeca',
-      'Muslo',
-      'Inicio  18:00',
-      'Fin  19:15',
-      'Natación en piscina',
-      '6 - Esfuerzo algo intenso',
-      'GUARDAR REGISTRO LOCALMENTE',
+      'Contestar «¿Qué estabas haciendo?»',
+      '¿Qué estabas haciendo justo antes de este aviso?',
+      '¿Desde cuándo y hasta cuándo?',
+      '¿En qué contexto?',
+      'Inicio  10:15',
+      'Fin  10:45',
+      'Trabajar',
     ]);
-    expect(find.byType(HowTo), findsNWidgets(7));
+    expect(find.textContaining('te propone los 30 minutos anteriores'), findsOneWidget);
     // El ejemplo no se puede tocar: no abre el reloj.
-    await tester.tap(find.text('Inicio  18:00'), warnIfMissed: false);
+    await tester.tap(find.text('Inicio  10:15'), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.byType(TimePickerDialog), findsNothing);
 
+    // Aviso de ejercicio de la noche, con lo ya registrado ese día
     await next(tester);
     expectTexts([
-      'Registrar Actividad Física',
-      '1. Selecciona la actividad realizada:',
-      '2. Duración de la actividad (Inicio y Fin):',
-      '3. Intensidad percibida de la actividad (0 a 10):',
-      '4. Notas / Observaciones opcionales:',
-      'Trotar, en general, ritmo propio',
-      'Inicio  07:30',
-      'Fin  08:15',
-      '5 - Esfuerzo algo intenso',
-      'GUARDAR ACTIVIDAD LOCALMENTE',
-    ]);
-
-    await next(tester);
-    expectTexts([
-      'Registrar sueño',
-      '1. Tipo de periodo de descanso:',
-      '2. ¿A qué hora te acostaste y te despertaste?',
-      '3. Calidad subjetiva del descanso:',
-      '4. ¿Cuántas veces te despertaste durante la noche?',
-      '5. Observaciones (opcional):',
-      'Sueño nocturno',
-      'Me acosté  23:30',
-      'Me desperté  07:15',
-      '7 h 45 min',
-      '4 - Buena',
-      'GUARDAR',
-    ]);
-
-    await next(tester);
-    expectTexts([
-      'Registro de comida',
-      '1. Foto del plato',
-      '2. ¿Qué comida y cuándo?',
-      '3. ¿Qué has comido y cuánto?',
-      '4. Algo más (opcional)',
-      'Foto hecha a las 14:05: se usa como hora de inicio.',
-      'Empecé  14:05',
-      'Terminé  14:35',
-      'Arroz blanco, hervido',
-      '150 g ⚖️',
-      '1 ración, tamaño mediano',
-      '1 cucharada',
-      'GUARDAR COMIDA',
-    ]);
-    final lunch = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Almuerzo'));
-    expect(lunch.selected, isTrue);
-
-    // Aviso de ejercicio de la noche
-    await next(tester);
-    expectTexts([
-      'El aviso de ejercicio',
+      'Contestar «¿Has hecho ejercicio hoy?»',
       'Ejercicio de hoy',
       'Ya has registrado hoy',
       'Trotar, en general, ritmo propio',
@@ -210,22 +152,73 @@ void main() {
     ]);
     expect(find.textContaining('Llega cada día a las 20:00'), findsOneWidget);
 
-    // «¿Qué estabas haciendo?»: los minutos previos de los ajustes
+    // Los cuatro formularios, tal como son ahora: preguntas cortas, opciones a un toque y «Guardar»
     await next(tester);
     expectTexts([
-      '«¿Qué estabas haciendo?»',
-      '¿Qué estabas haciendo justo antes de este aviso?',
-      '¿Desde cuándo y hasta cuándo?',
-      '¿En qué contexto?',
-      'Inicio  10:15',
-      'Fin  10:45',
-      'Trabajar',
+      'Cuándo: cada vez que te quites alguno de los dispositivos: para ducharte, nadar, porque te molesta...',
+      '¿Qué te has quitado?',
+      '¿Desde cuándo hasta cuándo?',
+      '¿Qué hiciste mientras tanto?',
+      '¿Cuánto esfuerzo te supuso?',
+      '¿Por qué te lo quitaste?',
+      'Muñeca',
+      'Muslo',
+      'Inicio  18:00',
+      'Fin  19:15',
+      'Natación en piscina',
+      'La actividad lo exigía (ducha, piscina...)',
+      EffortSlider.label(6),
     ]);
-    expect(find.textContaining('Se proponen los 30 minutos anteriores'), findsOneWidget);
+    expect(find.text('Me he quitado el dispositivo'), findsNWidgets(2)); // título de la página y del modelo
+    expect(find.byType(SaveButton), findsOneWidget);
+    expect(find.textContaining('GUARDAR'), findsNothing);
 
-    // Cierre: «Empezar» y cómo volver a abrirlo
     await next(tester);
-    expectTexts(['¡Ya está!', 'Empezar']);
+    expectTexts([
+      '¿Qué actividad has hecho?',
+      'Trotar, en general, ritmo propio',
+      'Inicio  07:30',
+      'Fin  08:15',
+      EffortSlider.label(5),
+      'Por el parque, con cuestas.',
+    ]);
+    expect(find.text('Registrar actividad'), findsNWidgets(2));
+
+    await next(tester);
+    expectTexts([
+      '¿Noche o siesta?',
+      '¿A qué hora te acostaste y te despertaste?',
+      '¿Qué tal has dormido?',
+      '¿Cuántas veces te despertaste durante la noche?',
+      'Sueño nocturno',
+      'Me acosté  23:30',
+      'Me desperté  07:15',
+      '4 · Buena',
+    ]);
+    expect(find.text('Registrar sueño'), findsNWidgets(2));
+
+    await next(tester);
+    expectTexts([
+      'Foto del plato',
+      '¿Qué comida y cuándo?',
+      '¿Qué has comido?',
+      'Algo más (opcional)',
+      'Foto hecha a las 14:05: se usa como hora de inicio.',
+      'Empecé  14:05',
+      'Terminé  14:35',
+      'Arroz blanco, hervido',
+      '150 g ⚖️',
+      '1 ración, tamaño mediano',
+      '1 cucharada',
+    ]);
+    expect(find.text('Registrar comida'), findsNWidgets(2));
+    final lunch = tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'Almuerzo'));
+    expect(lunch.selected, isTrue);
+
+    // Cierre: se puede registrar sin esperar al aviso, los botones de la pantalla principal y «Empezar»
+    await next(tester);
+    expectTexts(['No hace falta esperar al aviso', 'Comida', 'Sueño', 'Actividad', 'Sin dispositivo', 'Empezar']);
+    expect(find.textContaining('en cualquier momento desde los botones de la pantalla principal'), findsOneWidget);
     expect(find.textContaining('arriba a la derecha de la pantalla principal y elige «Ver tutorial»'), findsOneWidget);
     expect(find.byKey(const ValueKey('tutorial_skip')), findsNothing);
     await next(tester);
@@ -233,39 +226,39 @@ void main() {
     expect(await TutorialScreen.wasSeen(), isTrue);
   });
 
-  testWidgets('solo enseña lo que tiene el participante y usa sus horas de aviso', (tester) async {
+  testWidgets('solo enseña lo que tiene el participante y usa sus horas y plazos de aviso', (tester) async {
     const ema = EmaConfig(firstMinute: 9 * 60, mealMinutes: [14 * 60], totalPerDay: 7, expiryMinutes: 20, recallMinutes: 60);
     await open(tester, studyConfig(ema: ema, nonWear: false, activity: false, meal: false));
 
-    expect(find.text('Me he quitado el dispositivo'), findsNothing);
-    expect(find.text('Registrar Comida'), findsNothing);
-    expect(find.text('Registrar Sueño / Descanso'), findsOneWidget);
-
-    await next(tester);
     expectTexts(['09:00 · ¿Qué tal has dormido?', '14:00 · Registro de comida', '3 avisos a horas al azar']);
     expect(find.textContaining('Tienes 20 minutos'), findsOneWidget);
+    expect(find.text('Aviso de las 11:55 · te quedan 15 min'), findsOneWidget);
 
-    await next(tester);
-    expect(find.text('Registrar sueño'), findsOneWidget);
-    await next(tester);
-    expect(find.text('El aviso de ejercicio'), findsOneWidget);
-    // Sin «Registrar Actividad», el aviso no tiene nada registrado que enseñar.
-    expect(find.text('Ya has registrado hoy'), findsNothing);
-    expect(find.textContaining('aparece la primera sesión'), findsOneWidget);
     await next(tester);
     expectTexts(['Inicio  09:45', 'Fin  10:45']);
     expect(find.textContaining('3 veces al día a horas al azar y la última a las 23:00'), findsOneWidget);
     await next(tester);
-    expect(find.text('¡Ya está!'), findsOneWidget);
+    expect(find.text('Ejercicio de hoy'), findsOneWidget);
+    // Sin «Registrar actividad», el aviso no tiene nada registrado que enseñar.
+    expect(find.text('Ya has registrado hoy'), findsNothing);
+    await next(tester);
+    expect(find.text('Registrar sueño'), findsNWidgets(2));
+    expect(find.text('Me he quitado el dispositivo'), findsNothing);
+    expect(find.text('Registrar comida'), findsNothing);
+    await next(tester);
+    expect(find.text('No hace falta esperar al aviso'), findsOneWidget);
+    expect(find.text('Sueño'), findsOneWidget);
+    expect(find.text('Comida'), findsNothing);
   });
 
-  testWidgets('sin avisos no hay páginas de avisos', (tester) async {
+  testWidgets('sin avisos no hay páginas de avisos y el cierre no habla de ellos', (tester) async {
     await open(tester, studyConfig(ema: const EmaConfig.disabled(), sleep: false, meal: false, nonWear: false));
-    expect(find.text('Avisos del móvil'), findsNothing);
-    await next(tester);
-    expect(find.text('Registrar Actividad Física'), findsOneWidget);
+    expect(find.text('Los avisos del móvil'), findsNothing);
+    expect(find.text('Registrar actividad'), findsNWidgets(2));
     await next(tester);
     expect(find.text('¡Ya está!'), findsOneWidget);
+    expect(find.textContaining('Además de contestar los avisos'), findsNothing);
+    expect(find.text('Empezar'), findsOneWidget);
   });
 
   testWidgets('sale al empezar el estudio, se puede saltar y luego se abre desde el menú', (tester) async {
@@ -279,7 +272,8 @@ void main() {
     expect(find.text('Cómo usar la app'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tutorial_skip')));
     await tester.pumpAndSettle();
-    expect(find.text('HealthyTracker (R4H_001)'), findsOneWidget);
+    expect(find.text('HealthyTracker'), findsOneWidget);
+    expect(find.text('¿Qué quieres registrar?'), findsOneWidget);
     expect(await TutorialScreen.wasSeen(), isTrue);
 
     // Después ya no sale solo, pero está en el menú.
@@ -291,6 +285,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Ver tutorial'));
     await tester.pumpAndSettle();
-    expect(find.text('Te damos la bienvenida a HealthyTracker'), findsOneWidget);
+    expect(find.text('Cómo usar la app'), findsOneWidget);
+    expect(find.byType(NonWearModel), findsOneWidget);
   });
 }

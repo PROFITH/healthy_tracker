@@ -10,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:healthy_tracker/core/database/database_helper.dart';
 import 'package:healthy_tracker/features/forms/eating/eating_form_screen.dart';
+import 'package:healthy_tracker/features/forms/non_wear/non_wear_form_screen.dart';
 import 'package:healthy_tracker/features/forms/sleeping/phone_use.dart';
 import 'package:healthy_tracker/features/forms/sleeping/sleeping_form_screen.dart';
 
@@ -84,6 +85,52 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
   }
+
+  group('Me he quitado el dispositivo', () {
+    const participant = 'FORM_NON_WEAR';
+
+    setUp(() async {
+      final db = await DatabaseHelper.instance.database;
+      await db.delete('non_wear_logs', where: 'participant_id = ?', whereArgs: [participant]);
+    });
+
+    testWidgets('opciones a un toque con rótulos claros; guarda los valores de REDCap', (tester) async {
+      await open(tester, const NonWearFormScreen(participantId: participant, availableDevices: ['Muñeca', 'Muslo']));
+      expect(find.text('¿Qué te has quitado?'), findsOneWidget);
+      expect(find.text('Sentado o tumbado'), findsOneWidget);
+      expect(find.text('La actividad lo exigía (ducha, piscina...)'), findsOneWidget);
+      expect(find.text('0 · Reposo, nada de esfuerzo'), findsOneWidget);
+
+      // Sin dispositivo marcado no guarda y lo dice.
+      await tester.tap(find.byKey(const ValueKey('non_wear_save')));
+      await tester.pump();
+      expect(find.text('Marca qué dispositivo te has quitado.'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('non_wear_device_1')));
+      await tester.tap(find.byKey(const ValueKey('non_wear_activity_Deporte')));
+      await tester.tap(find.byKey(const ValueKey('non_wear_reason_Molestia')));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('non_wear_save')));
+      await pumpUntil(tester, find.text('abrir'));
+
+      final rows = await tester.runAsync(() async => (await DatabaseHelper.instance.database)
+          .query('non_wear_logs', where: 'participant_id = ?', whereArgs: [participant]));
+      expect(rows, hasLength(1));
+      final row = rows!.single;
+      expect(row['devices'], 'Muslo');
+      expect(row['activity_type'], 'Deporte');
+      expect(row['removal_reason'], 'Molestia');
+      expect(row['intensity_likert'], 0);
+      final end = DateTime.parse(row['end_time'] as String);
+      expect(DateTime.parse(row['start_time'] as String), end.subtract(const Duration(minutes: 60)));
+    });
+
+    testWidgets('con un solo dispositivo ya viene marcado', (tester) async {
+      await open(tester, const NonWearFormScreen(participantId: participant, availableDevices: ['Muñeca']));
+      expect(find.text('Dispositivo'), findsOneWidget);
+      expect(tester.widget<FilterChip>(find.byKey(const ValueKey('non_wear_device_0'))).selected, isTrue);
+    });
+  });
 
   group('Registro de sueño', () {
     const participant = 'FORM_SLEEP';

@@ -1,363 +1,240 @@
+// lib/features/forms/non_wear/non_wear_form_screen.dart
+
 import 'package:flutter/material.dart';
+
 import '../../../core/database/database_helper.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/effort_slider.dart';
+import '../../../core/widgets/form_section.dart';
+import '../../../core/widgets/save_button.dart';
 import '../../ema/time_range_field.dart';
 
+/// «Me he quitado el dispositivo»: qué dispositivos, desde y hasta cuándo,
+/// qué hizo mientras tanto, cuánto esfuerzo le supuso y por qué se lo quitó.
 class NonWearFormScreen extends StatefulWidget {
   final String participantId;
   final List<String> availableDevices;
 
-  const NonWearFormScreen({
-    super.key,
-    required this.participantId,
-    required this.availableDevices,
-  });
+  const NonWearFormScreen({super.key, required this.participantId, required this.availableDevices});
+
+  static const color = Colors.red;
+
+  /// Valores guardados (y enviados a REDCap) con el rótulo que ve el
+  /// participante.
+  static const activityTypes = {
+    'Sentado / Tumbado': 'Sentado o tumbado',
+    'Caminar': 'Caminar',
+    'Correr': 'Correr',
+    'Deporte': 'Deporte',
+    'Otros': 'Otra cosa',
+  };
+
+  static const reasons = {
+    'Obligado por la actividad': 'La actividad lo exigía (ducha, piscina...)',
+    'Molestia': 'Me molestaba',
+    'Olvido al volver a colocarlo': 'Se me olvidó volver a ponérmelo',
+    'Otro motivo': 'Otro motivo',
+  };
 
   @override
   State<NonWearFormScreen> createState() => _NonWearFormScreenState();
 }
 
 class _NonWearFormScreenState extends State<NonWearFormScreen> {
-  final _formKey = GlobalKey<FormState>();
+  final Set<String> _selectedDevices = {};
 
-  // 1. Dispositivos
-  final Map<String, bool> _selectedDevices = {};
-
-  // 2. Tiempos
   // Hoy, acabando ahora: el participante solo ajusta las horas.
   late DateTime _end = _roundedNow();
   late DateTime _start = _end.subtract(const Duration(minutes: 60));
+
+  String _activityType = NonWearFormScreen.activityTypes.keys.first;
+  final TextEditingController _activityNotesController = TextEditingController();
+  double _effort = 0;
+  String _reason = NonWearFormScreen.reasons.keys.first;
+  final TextEditingController _notesController = TextEditingController();
+  bool _saving = false;
 
   static DateTime _roundedNow() {
     final now = DateTime.now();
     return DateTime(now.year, now.month, now.day, now.hour, now.minute - now.minute % 5);
   }
 
-  // 3. Tipo de Actividad y Descripción Opcional
-  String _selectedActivityType = 'Sentado / Tumbado';
-  final List<String> _activityTypes = [
-    'Sentado / Tumbado',
-    'Caminar',
-    'Correr',
-    'Deporte',
-    'Otros',
-  ];
-  final TextEditingController _activityNotesController = TextEditingController();
-
-  // 4. Intensidad percibida (0 - 10)
-  double _intensityLikert = 0.0;
-
-  // 5. Motivo de retirada
-  String _removalReason = 'Obligado por la actividad';
-  final List<String> _reasons = [
-    'Obligado por la actividad',
-    'Molestia',
-    'Olvido al volver a colocarlo',
-    'Otro motivo',
-  ];
-
-  final TextEditingController _generalNotesController = TextEditingController();
-  bool _isSaving = false;
-
   @override
   void initState() {
     super.initState();
-    for (var device in widget.availableDevices) {
-      _selectedDevices[device] = false;
-    }
+    // Con un solo dispositivo no hay nada que elegir.
+    if (widget.availableDevices.length == 1) _selectedDevices.add(widget.availableDevices.single);
   }
 
   @override
   void dispose() {
     _activityNotesController.dispose();
-    _generalNotesController.dispose();
+    _notesController.dispose();
     super.dispose();
   }
 
-  String _getIntensityLabel(int value) {
-    if (value == 0) return '0 - Reposo absoluto / Nada de esfuerzo';
-    if (value <= 2) return '$value - Esfuerzo muy suave / Ligero';
-    if (value <= 4) return '$value - Esfuerzo moderado';
-    if (value <= 6) return '$value - Esfuerzo algo intenso';
-    if (value <= 8) return '$value - Esfuerzo vigoroso / Muy intenso';
-    return '$value - Esfuerzo máximo / Extenuante';
-  }
+  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
 
-  void _saveNonWearLog() async {
-    final selectedDevicesList = _selectedDevices.entries
-        .where((entry) => entry.value)
-        .map((entry) => entry.key)
-        .toList();
-
-    if (selectedDevicesList.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor, selecciona al menos un dispositivo.')),
-      );
+  Future<void> _save() async {
+    if (_selectedDevices.isEmpty) {
+      _say('Marca qué dispositivo te has quitado.');
       return;
     }
-
-    final startDateTime = _start;
-
-    final endDateTime = _end;
-
-    if (!endDateTime.isAfter(startDateTime)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('La hora de fin debe ser posterior a la de inicio.')),
-      );
+    if (!_end.isAfter(_start)) {
+      _say('La hora de fin debe ser posterior a la de inicio.');
       return;
     }
-
-    setState(() {
-      _isSaving = true;
-    });
-
-    final int intensityToSave = _intensityLikert.round();
-    debugPrint('Guardando en SQLite Non-Wear -> Intensidad seleccionada: $intensityToSave');
-
+    setState(() => _saving = true);
     try {
-      final logData = {
+      await DatabaseHelper.instance.insertNonWearLog({
         'participant_id': widget.participantId,
-        'devices': selectedDevicesList.join(', '),
-        'start_time': startDateTime.toIso8601String(),
-        'end_time': endDateTime.toIso8601String(),
-        'activity_category': _selectedActivityType,
-        'activity_type': _selectedActivityType,
+        'devices': widget.availableDevices.where(_selectedDevices.contains).join(', '),
+        'start_time': _start.toIso8601String(),
+        'end_time': _end.toIso8601String(),
+        'activity_category': _activityType,
+        'activity_type': _activityType,
         'other_activity_desc': _activityNotesController.text.trim(),
-        'intensity_likert': intensityToSave,
-        'removal_reason': _removalReason,
-        'notes': _generalNotesController.text.trim(),
+        'intensity_likert': _effort.round(),
+        'removal_reason': _reason,
+        'notes': _notesController.text.trim(),
         'is_synced': 0,
-      };
-
-      await DatabaseHelper.instance.insertNonWearLog(logData);
-
+      });
       if (!mounted) return;
-
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Registro de retirada guardado correctamente.'),
-          backgroundColor: Colors.green,
-        ),
+        const SnackBar(content: Text('Guardado. ¡Gracias!'), backgroundColor: NonWearFormScreen.color),
       );
-
       Navigator.of(context).pop();
     } catch (e) {
       debugPrint('Error al guardar non-wear: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Error al guardar localmente: $e'),
-            backgroundColor: Colors.red,
-          ),
+          SnackBar(content: Text('No se pudo guardar: $e'), backgroundColor: Colors.red),
         );
       }
     } finally {
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-        });
-      }
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    const color = NonWearFormScreen.color;
+    final devices = widget.availableDevices;
     return Scaffold(
       appBar: AppBar(
-        title: Text('Tiempo Sin Dispositivo (${widget.participantId})'),
-        backgroundColor: Colors.red,
+        title: const Text('Me he quitado el dispositivo'),
+        backgroundColor: color,
         foregroundColor: Colors.white,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // 1. Dispositivos
-              const Text(
-                '1. Dispositivo(s) retirado(s):',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              if (widget.availableDevices.isEmpty)
-                const Text(
-                  'No hay dispositivos configurados en REDCap para este participante.',
-                  style: TextStyle(color: Colors.grey, fontStyle: FontStyle.italic),
-                )
-              else
-                ...widget.availableDevices.map((device) {
-                  return CheckboxListTile(
-                    title: Text(device),
-                    value: _selectedDevices[device] ?? false,
-                    activeColor: Colors.red,
-                    onChanged: (bool? value) {
-                      setState(() {
-                        _selectedDevices[device] = value ?? false;
-                      });
-                    },
-                  );
-                }),
-
-              const Divider(height: 32),
-
-              // 2. Marcas Temporales
-              const Text(
-                '2. Periodo de retirada (Inicio y Fin):',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              TimeRangeField(
-                start: _start,
-                end: _end,
-                color: Colors.red,
-                allowDayChange: true,
-                onChanged: (start, end) => setState(() {
-                  _start = start;
-                  _end = end;
-                }),
-              ),
-
-              const Divider(height: 32),
-
-              // 3. Tipo de Actividad y Campo de Texto Opcional Permanente
-              const Text(
-                '3. Tipo de actividad realizada sin el sensor:',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: _selectedActivityType,
-                decoration: const InputDecoration(border: OutlineInputBorder()),
-                items: _activityTypes.map((type) {
-                  return DropdownMenuItem(value: type, child: Text(type));
-                }).toList(),
-                onChanged: (val) {
-                  if (val != null) {
-                    setState(() {
-                      _selectedActivityType = val;
-                    });
-                  }
-                },
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _activityNotesController,
-                decoration: const InputDecoration(
-                  labelText: 'Detalles de la actividad (Opcional)',
-                  hintText: 'Ej. Nadar en piscina, fútbol, tareas domésticas, ver TV...',
-                  border: OutlineInputBorder(),
-                  prefixIcon: Icon(Icons.edit_note, color: Colors.red),
-                ),
-              ),
-
-              const Divider(height: 32),
-
-              // 4. Escala Likert de Intensidad (0 a 10)
-              const Text(
-                '4. Intensidad percibida de la actividad (0 a 10):',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 6),
-              Card(
-                color: Colors.red.shade50,
-                elevation: 0,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12.0, horizontal: 16.0),
-                  child: Column(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+        children: [
+          FormSection(
+            title: devices.length == 1 ? 'Dispositivo' : '¿Qué te has quitado?',
+            child: devices.isEmpty
+                ? Text('No hay dispositivos configurados para este participante.', style: context.hintStyle)
+                : Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Text(
-                        _getIntensityLabel(_intensityLikert.round()),
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red,
+                      for (var i = 0; i < devices.length; i++)
+                        FilterChip(
+                          key: ValueKey('non_wear_device_$i'),
+                          label: Text(devices[i]),
+                          selected: _selectedDevices.contains(devices[i]),
+                          selectedColor: context.tint(color),
+                          checkmarkColor: context.accent(color),
+                          onSelected: (on) => setState(() {
+                            if (on) {
+                              _selectedDevices.add(devices[i]);
+                            } else {
+                              _selectedDevices.remove(devices[i]);
+                            }
+                          }),
                         ),
-                        textAlign: TextAlign.center,
-                      ),
-                      Slider(
-                        value: _intensityLikert,
-                        min: 0,
-                        max: 10,
-                        divisions: 10,
-                        label: _intensityLikert.round().toString(),
-                        activeColor: Colors.red,
-                        inactiveColor: Colors.red.shade200,
-                        onChanged: (val) {
-                          setState(() => _intensityLikert = val);
-                        },
-                      ),
-                      const Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text('0 (Reposo)', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                          Text('5 (Moderada)', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                          Text('10 (Máxima)', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                        ],
-                      ),
                     ],
                   ),
-                ),
-              ),
-
-              const Divider(height: 32),
-
-              // 5. Motivo de Retirada
-              const Text(
-                '5. Motivo principal de retirada:',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              RadioGroup<String>(
-                groupValue: _removalReason,
-                onChanged: (val) {
-                  if (val != null) setState(() => _removalReason = val);
-                },
-                child: Column(
-                  children: _reasons.map((reason) {
-                    return RadioListTile<String>(
-                      title: Text(reason),
-                      value: reason,
-                      activeColor: Colors.red,
-                    );
-                  }).toList(),
-                ),
-              ),
-
-              const Divider(height: 32),
-
-              // 6. Observaciones Generales
-              const Text(
-                '6. Observaciones adicionales (Opcional):',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _generalNotesController,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  hintText: 'Ej. Me lo quité para ducharme después del entrenamiento...',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-
-              const SizedBox(height: 24),
-
-              ElevatedButton.icon(
-                onPressed: _isSaving ? null : _saveNonWearLog,
-                icon: const Icon(Icons.save),
-                label: _isSaving
-                    ? const CircularProgressIndicator(color: Colors.white)
-                    : const Text('GUARDAR REGISTRO LOCALMENTE', style: TextStyle(fontSize: 16)),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.red,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 50),
-                ),
-              ),
-            ],
           ),
-        ),
+          FormSection(
+            title: '¿Desde cuándo hasta cuándo?',
+            child: TimeRangeField(
+              start: _start,
+              end: _end,
+              color: color,
+              allowDayChange: true,
+              onChanged: (start, end) => setState(() {
+                _start = start;
+                _end = end;
+              }),
+            ),
+          ),
+          FormSection(
+            title: '¿Qué hiciste mientras tanto?',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final entry in NonWearFormScreen.activityTypes.entries)
+                      ChoiceChip(
+                        key: ValueKey('non_wear_activity_${entry.key}'),
+                        label: Text(entry.value),
+                        selected: _activityType == entry.key,
+                        selectedColor: context.tint(color),
+                        onSelected: (_) => setState(() => _activityType = entry.key),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _activityNotesController,
+                  textCapitalization: TextCapitalization.sentences,
+                  decoration: const InputDecoration(
+                    labelText: 'Detalles (opcional)',
+                    hintText: 'Ej. nadar, ducharme, fútbol, ver la tele...',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          FormSection(
+            title: '¿Cuánto esfuerzo te supuso?',
+            child: EffortSlider(value: _effort, color: color, onChanged: (v) => setState(() => _effort = v)),
+          ),
+          FormSection(
+            title: '¿Por qué te lo quitaste?',
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final entry in NonWearFormScreen.reasons.entries)
+                  ChoiceChip(
+                    key: ValueKey('non_wear_reason_${entry.key}'),
+                    label: Text(entry.value),
+                    selected: _reason == entry.key,
+                    selectedColor: context.tint(color),
+                    onSelected: (_) => setState(() => _reason = entry.key),
+                  ),
+              ],
+            ),
+          ),
+          FormSection(
+            title: 'Algo más (opcional)',
+            child: TextField(
+              controller: _notesController,
+              maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'Ej. me lo volví a poner al salir de la ducha',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ),
+          SaveButton(key: const ValueKey('non_wear_save'), color: color, saving: _saving, onPressed: _save),
+        ],
       ),
     );
   }

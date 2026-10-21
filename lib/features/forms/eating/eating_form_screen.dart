@@ -8,8 +8,12 @@ import 'package:image_picker/image_picker.dart';
 import '../../../core/database/database_helper.dart';
 import '../../../core/network/open_food_facts_service.dart';
 import '../../../core/storage/app_files.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/form_section.dart';
+import '../../../core/widgets/save_button.dart';
 import '../../ema/ema_prompt.dart';
 import '../../ema/ema_repository.dart';
+import '../../ema/ema_service.dart';
 import '../../ema/time_range_field.dart';
 import 'barcode_scanner_modal.dart';
 import 'exif_time.dart';
@@ -40,6 +44,8 @@ class EatingFormScreen extends StatefulWidget {
     this.emaPromptId,
     this.pickPhoto,
   });
+
+  static const color = Colors.orange;
 
   /// Tipos de ingesta en el orden de los códigos de `meal_type` en REDCap (1-9).
   static const mealTypes = [
@@ -295,7 +301,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (ctx) => const Center(child: CircularProgressIndicator(color: Colors.orange)),
+      builder: (ctx) => const Center(child: CircularProgressIndicator(color: EatingFormScreen.color)),
     );
     final product = await OpenFoodFactsService.fetchProductByBarcode(barcode);
     if (!mounted) return;
@@ -328,7 +334,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
             ),
             for (final m in _previousMeals)
               ListTile(
-                leading: const Icon(Icons.history, color: Colors.orange),
+                leading: Icon(Icons.history, color: context.accent(EatingFormScreen.color)),
                 title: Text(_mealTitle(m)),
                 subtitle: Text(_mealSummary(m['_items'] as List<FoodItem>), maxLines: 2, overflow: TextOverflow.ellipsis),
                 onTap: () => Navigator.of(ctx).pop(m),
@@ -393,12 +399,13 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
 
     try {
       await DatabaseHelper.instance.insertEatingLog(logData);
-      await EmaRepository().completeForForm(
+      final closed = await EmaRepository().closeForForm(
         widget.participantId,
         EmaKind.meal,
         DateTime.now(),
         promptId: widget.emaPromptId,
       );
+      if (closed != null) await EmaService.dismissNotification(closed);
     } catch (e) {
       if (mounted) {
         setState(() => _isSaving = false);
@@ -412,7 +419,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
     if (!mounted) return;
     setState(() => _isSaving = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Comida guardada.'), backgroundColor: Colors.orange),
+      const SnackBar(content: Text('Comida guardada. ¡Gracias!'), backgroundColor: EatingFormScreen.color),
     );
     Navigator.of(context).pop();
   }
@@ -421,67 +428,68 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
   // Pantalla
   // ---------------------------------------------------------------------------
 
-  Widget _title(String text) => Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Text(text, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-      );
-
   Widget _photoSection() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _title('1. Foto del plato'),
-        Row(
-          children: [
-            if (_imageFile != null)
-              Padding(
-                padding: const EdgeInsets.only(right: 12),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.file(_imageFile!, width: 72, height: 72, fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox(width: 72, height: 72, child: Icon(Icons.image))),
+    const color = EatingFormScreen.color;
+    return FormSection(
+      title: 'Foto del plato',
+      hint: 'Hazla antes de empezar a comer. Si ya la hiciste con la cámara, elígela de la galería.',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (_imageFile != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.file(_imageFile!, width: 72, height: 72, fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) => const SizedBox(width: 72, height: 72, child: Icon(Icons.image))),
+                  ),
+                ),
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    FilledButton.icon(
+                      key: const ValueKey('photo_camera'),
+                      onPressed: () => _addPhoto(ImageSource.camera),
+                      icon: const Icon(Icons.camera_alt),
+                      label: Text(_imageFile == null ? 'Hacer foto' : 'Repetir foto'),
+                      style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white),
+                    ),
+                    OutlinedButton.icon(
+                      key: const ValueKey('photo_gallery'),
+                      onPressed: () => _addPhoto(ImageSource.gallery),
+                      icon: Icon(Icons.photo_library, color: context.accent(color)),
+                      label: const Text('Galería'),
+                    ),
+                  ],
                 ),
               ),
-            Expanded(
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 4,
-                children: [
-                  ElevatedButton.icon(
-                    key: const ValueKey('photo_camera'),
-                    onPressed: () => _addPhoto(ImageSource.camera),
-                    icon: const Icon(Icons.camera_alt),
-                    label: Text(_imageFile == null ? 'Hacer foto' : 'Repetir foto'),
-                    style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, foregroundColor: Colors.white),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('photo_gallery'),
-                    onPressed: () => _addPhoto(ImageSource.gallery),
-                    icon: const Icon(Icons.photo_library, color: Colors.orange),
-                    label: const Text('Galería'),
-                  ),
-                ],
+            ],
+          ),
+          if (_photoTime != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                'Foto hecha a las ${TimeRangeField.clock(_photoTime!)}: se usa como hora de inicio.',
+                key: const ValueKey('photo_hint'),
+                style: context.hintStyle,
               ),
             ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(
-          _photoTime != null
-              ? 'Foto hecha a las ${TimeRangeField.clock(_photoTime!)}: se usa como hora de inicio.'
-              : 'Si hiciste la foto antes de abrir la app, elígela de la galería: su hora se usa como inicio.',
-          key: const ValueKey('photo_hint'),
-          style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _whenSection() {
-    return Column(
+    return FormSection(
+      title: '¿Qué comida y cuándo?',
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _title('2. ¿Qué comida y cuándo?'),
         Wrap(
           spacing: 6,
           runSpacing: 2,
@@ -502,7 +510,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
         TimeRangeField(
           start: _start,
           end: _end,
-          color: Colors.orange,
+          color: EatingFormScreen.color,
           startLabel: 'Empecé',
           endLabel: 'Terminé',
           startIcon: Icons.restaurant,
@@ -515,18 +523,22 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
           }),
         ),
       ],
+    ),
     );
   }
 
   Widget _foodsSection() {
+    const color = EatingFormScreen.color;
     final query = _searchController.text.trim();
     final results = [..._offResults, ..._results];
     final added = _items.map((i) => i.key).toSet();
     final recents = _recents.where((r) => !added.contains(r.key)).toList();
-    return Column(
+    return FormSection(
+      title: '¿Qué has comido?',
+      hint: 'Busca cada alimento y di cuánto: en gramos si lo pesaste, o en medidas caseras.',
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _title('3. ¿Qué has comido y cuánto?'),
         if (_items.isNotEmpty) ...[
           for (var i = 0; i < _items.length; i++)
             Card(
@@ -534,7 +546,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
               child: ListTile(
                 key: ValueKey('added_$i'),
                 dense: true,
-                leading: Icon(_items[i].weighed ? Icons.scale : Icons.restaurant, color: Colors.orange),
+                leading: Icon(_items[i].weighed ? Icons.scale : Icons.restaurant, color: context.accent(color)),
                 title: Text(_items[i].name, style: const TextStyle(fontWeight: FontWeight.bold)),
                 subtitle: Text(_items[i].amountText),
                 trailing: const Icon(Icons.edit, size: 20),
@@ -544,7 +556,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
           const SizedBox(height: 8),
         ],
         if (recents.isNotEmpty || _previousMeals.isNotEmpty) ...[
-          Text('Recientes', style: TextStyle(color: Colors.grey.shade700, fontWeight: FontWeight.w600)),
+          Text('Recientes', style: TextStyle(color: context.hint, fontWeight: FontWeight.w600)),
           const SizedBox(height: 4),
           Wrap(
             spacing: 6,
@@ -571,7 +583,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
           controller: _searchController,
           decoration: InputDecoration(
             hintText: 'Busca un alimento (arroz, plátano, aceite...)',
-            prefixIcon: const Icon(Icons.search, color: Colors.orange),
+            prefixIcon: Icon(Icons.search, color: context.accent(color)),
             suffixIcon: query.isNotEmpty
                 ? IconButton(
                     icon: const Icon(Icons.clear),
@@ -589,47 +601,48 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
           children: [
             TextButton.icon(
               onPressed: _scanBarcode,
-              icon: const Icon(Icons.qr_code_scanner, color: Colors.orange),
-              label: const Text('Escanear código de barras', style: TextStyle(color: Colors.orange)),
+              icon: Icon(Icons.qr_code_scanner, color: context.accent(color)),
+              label: Text('Escanear código de barras', style: TextStyle(color: context.accent(color))),
             ),
             TextButton.icon(
               onPressed: _isLoadingOff ? null : _searchOpenFoodFacts,
               icon: _isLoadingOff
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.public, color: Colors.orange),
-              label: const Text('Buscar productos de marca', style: TextStyle(color: Colors.orange)),
+                  : Icon(Icons.public, color: context.accent(color)),
+              label: Text('Buscar productos de marca', style: TextStyle(color: context.accent(color))),
             ),
           ],
         ),
         Container(
           height: 240,
           decoration: BoxDecoration(
-            border: Border.all(color: Colors.grey.shade300),
+            border: Border.all(color: Theme.of(context).dividerColor),
             borderRadius: BorderRadius.circular(8),
           ),
           child: _search == null
-              ? const Center(child: CircularProgressIndicator(color: Colors.orange))
+              ? const Center(child: CircularProgressIndicator(color: color))
               : ListView(
                   children: [
                     if (query.isNotEmpty)
                       ListTile(
                         key: const ValueKey('food_free_text'),
                         dense: true,
-                        leading: const Icon(Icons.edit_note, color: Colors.orange),
+                        leading: Icon(Icons.edit_note, color: context.accent(color)),
                         title: Text('Añadir «$query» tal cual'),
                         subtitle: const Text('Si no está en la lista (un plato casero, por ejemplo)'),
                         onTap: _addFreeText,
                       ),
                     for (final food in results) _foodTile(food),
                     if (results.isEmpty && query.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.all(12),
-                        child: Text('Escribe para buscar.', style: TextStyle(color: Colors.grey)),
+                      Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Text('Escribe para buscar.', style: context.hintStyle),
                       ),
                   ],
                 ),
         ),
       ],
+    ),
     );
   }
 
@@ -643,7 +656,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
       dense: true,
       title: Text(name, style: const TextStyle(fontWeight: FontWeight.w500)),
       subtitle: Text('$kcal${fromOff ? 'Open Food Facts' : 'BEDCA'}'),
-      trailing: const Icon(Icons.add_circle, color: Colors.orange),
+      trailing: Icon(Icons.add_circle, color: context.accent(EatingFormScreen.color)),
       onTap: () => _addFromSearch(food),
     );
   }
@@ -652,46 +665,35 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Registro de comida'),
-        backgroundColor: Colors.orange,
+        title: const Text('Registrar comida'),
+        backgroundColor: EatingFormScreen.color,
         foregroundColor: Colors.white,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _photoSection(),
-            const Divider(height: 32),
-            _whenSection(),
-            const Divider(height: 32),
-            _foodsSection(),
-            const Divider(height: 32),
-            _title('4. Algo más (opcional)'),
-            TextField(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+        children: [
+          _photoSection(),
+          _whenSection(),
+          _foodsSection(),
+          FormSection(
+            title: 'Algo más (opcional)',
+            child: TextField(
               controller: _notesController,
               maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
                 hintText: 'Ej. con aceite de oliva, sin pan, comí la mitad...',
                 border: OutlineInputBorder(),
               ),
             ),
-            const SizedBox(height: 24),
-            ElevatedButton.icon(
-              key: const ValueKey('meal_save'),
-              onPressed: _isSaving ? null : _saveEatingLog,
-              icon: const Icon(Icons.save),
-              label: _isSaving
-                  ? const CircularProgressIndicator(color: Colors.white)
-                  : const Text('GUARDAR COMIDA', style: TextStyle(fontSize: 16)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.orange,
-                foregroundColor: Colors.white,
-                minimumSize: const Size(double.infinity, 50),
-              ),
-            ),
-          ],
-        ),
+          ),
+          SaveButton(
+            key: const ValueKey('meal_save'),
+            color: EatingFormScreen.color,
+            saving: _isSaving,
+            onPressed: _saveEatingLog,
+          ),
+        ],
       ),
     );
   }

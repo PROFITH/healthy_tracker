@@ -42,7 +42,8 @@ void main() {
       await tester.pump();
 
       expect(find.textContaining('vídeo'), findsNothing);
-      expect(find.text('Buscar en el compendio de actividades'), findsOneWidget);
+      expect(find.text('Buscar la actividad'), findsOneWidget);
+      expect(find.text('¿Cuánto esfuerzo te supuso?'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('generic_pick_activity')));
       await pumpUntil(tester, find.byKey(const ValueKey('compendium_search')));

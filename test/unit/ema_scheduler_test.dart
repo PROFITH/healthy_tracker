@@ -1,5 +1,6 @@
 // test/unit/ema_scheduler_test.dart
 
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -129,6 +130,21 @@ void main() {
       expect(const EmaConfig(totalPerDay: 4).validate(), isNotEmpty);
       expect(const EmaConfig(exerciseMinute: 23 * 60 + 30).validate(), isNotEmpty);
       expect(const EmaConfig(morningWatchMinute: 9 * 60).validate(), isNotEmpty);
+    });
+
+    test('los avisos duran 2 horas; el plazo antiguo de 30 minutos guardado en el teléfono pasa a 2 horas', () async {
+      expect(const EmaConfig().expiryMinutes, 120);
+      expect(const EmaConfig().toMap()['version'], EmaConfig.settingsVersion);
+
+      // Ajustes guardados por la versión anterior, cuyo valor por defecto era 30.
+      SharedPreferences.setMockInitialValues({'ema_settings': jsonEncode({'enabled': true, 'expiryMinutes': 30})});
+      expect((await EmaConfig.load()).expiryMinutes, 120);
+
+      // Con la versión actual, 30 minutos es una elección del equipo y se respeta.
+      SharedPreferences.setMockInitialValues({
+        'ema_settings': jsonEncode({'version': EmaConfig.settingsVersion, 'expiryMinutes': 30}),
+      });
+      expect((await EmaConfig.load()).expiryMinutes, 30);
     });
 
     test('se guarda en el teléfono y no depende de REDCap', () async {

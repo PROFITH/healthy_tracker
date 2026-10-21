@@ -159,7 +159,7 @@ class _NotificationCheckScreenState extends State<NotificationCheckScreen> {
           Text(
             'Si la notificación inmediata llega pero el aviso programado no, revisa que el ahorro '
             'de batería no esté restringiendo la app (Ajustes > Batería > healthy_tracker > Sin restricciones).',
-            style: TextStyle(color: Colors.grey.shade700),
+            style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
           ),
         ],
       ),

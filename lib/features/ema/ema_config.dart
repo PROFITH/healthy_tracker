@@ -45,7 +45,8 @@ class EmaConfig {
   final int minGapMinutes;
   final int days;
 
-  /// Minutos para contestar un aviso aleatorio (y el último del día).
+  /// Minutos para contestar un aviso aleatorio (y el último del día). La
+  /// notificación sigue en la barra hasta que pasan.
   final int expiryMinutes;
 
   /// Minutos para contestar los avisos de sueño, comida y ejercicio.
@@ -65,7 +66,7 @@ class EmaConfig {
     this.morningWatchMinute = 5 * 60,
     this.minGapMinutes = 45,
     this.days = 7,
-    this.expiryMinutes = 30,
+    this.expiryMinutes = 120,
     this.fixedExpiryMinutes = 180,
     this.recallMinutes = 30,
   });
@@ -143,7 +144,12 @@ class EmaConfig {
         'El aviso de las ${formatClock(m)} queda fuera de la franja ${formatClock(firstMinute)}-${formatClock(lastMinute)}.',
   ];
 
+  /// Versión de lo guardado: la 1 no la escribía y tenía 30 minutos para
+  /// contestar por defecto.
+  static const int settingsVersion = 2;
+
   Map<String, dynamic> toMap() => {
+    'version': settingsVersion,
     'enabled': enabled,
     'totalPerDay': totalPerDay,
     'firstMinute': firstMinute,
@@ -163,6 +169,10 @@ class EmaConfig {
     const d = EmaConfig();
     if (map == null) return d;
     int read(String key, int fallback) => (map[key] as num?)?.toInt() ?? fallback;
+    // Guardado por una versión con 30 minutos por defecto: pasa a los de ahora.
+    final version = read('version', 1);
+    var expiry = read('expiryMinutes', d.expiryMinutes);
+    if (version < 2 && expiry == 30) expiry = d.expiryMinutes;
     return EmaConfig(
       enabled: map['enabled'] as bool? ?? d.enabled,
       totalPerDay: read('totalPerDay', d.totalPerDay),
@@ -176,7 +186,7 @@ class EmaConfig {
       morningWatchMinute: read('morningWatchMinute', d.morningWatchMinute),
       minGapMinutes: read('minGapMinutes', d.minGapMinutes),
       days: read('days', d.days),
-      expiryMinutes: read('expiryMinutes', d.expiryMinutes),
+      expiryMinutes: expiry,
       fixedExpiryMinutes: read('fixedExpiryMinutes', d.fixedExpiryMinutes),
       recallMinutes: read('recallMinutes', d.recallMinutes),
     );

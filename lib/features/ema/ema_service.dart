@@ -29,7 +29,7 @@ class EmaService {
 
   /// Sube este número cuando cambie la forma del calendario: los avisos que
   /// aún no han saltado se rehacen con la versión nueva.
-  static const int scheduleVersion = 3;
+  static const int scheduleVersion = 4;
   static const String _versionKey = 'ema_schedule_version';
 
   /// Texto de la notificación de cada tipo de aviso.
@@ -179,6 +179,17 @@ class EmaService {
   Future<void> cancelPrompt(int promptId) async {
     await _notifications.cancelEmaPrompt(promptId);
     await MorningWatcher.cancel(promptId);
+  }
+
+  /// Quita de la barra la notificación de un aviso ya contestado o cerrado
+  /// desde un formulario (las notificaciones no se van solas al tocarlas,
+  /// para que sigan recordando el aviso hasta que se conteste o caduque).
+  static Future<void> dismissNotification(int promptId) async {
+    try {
+      await NotificationService().cancelEmaPrompt(promptId);
+    } catch (e) {
+      debugPrint('EMA: no se pudo quitar la notificación $promptId: $e');
+    }
   }
 
   /// Crea un aviso aleatorio de prueba que salta dentro de [delay]. No se

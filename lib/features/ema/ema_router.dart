@@ -11,6 +11,7 @@ import 'ema_config.dart';
 import 'ema_prompt.dart';
 import 'ema_prompt_screen.dart';
 import 'ema_repository.dart';
+import 'ema_service.dart';
 import 'exercise_prompt_screen.dart';
 import 'morning_watcher.dart';
 
@@ -38,6 +39,9 @@ Future<void> openEmaPrompt(
     await (repository ?? EmaRepository()).markOpened(promptId, DateTime.now());
   }
   await navigator.push(MaterialPageRoute(builder: (_) => screen));
+  // La notificación se queda en la barra hasta que el aviso se contesta.
+  final after = await (repository ?? EmaRepository()).getById(promptId);
+  if (after == null || after.status != EmaStatus.scheduled) await EmaService.dismissNotification(promptId);
   // Lo respondido sale cuanto antes hacia Google Drive, si está configurado.
   unawaited(DriveUpload.maybeUpload(prompt.participantId, minInterval: const Duration(seconds: 30)));
 }

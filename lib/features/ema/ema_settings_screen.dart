@@ -129,6 +129,7 @@ class _EmaSettingsScreenState extends State<EmaSettingsScreen> {
         foregroundColor: Colors.white,
         actions: [
           IconButton(
+            key: const ValueKey('ema_settings_defaults'),
             tooltip: 'Valores por defecto',
             icon: const Icon(Icons.restart_alt),
             onPressed: () => _set(const EmaConfig()),
@@ -243,10 +244,11 @@ class _EmaSettingsScreenState extends State<EmaSettingsScreen> {
             'expiry',
             'Minutos para contestar (al azar y último)',
             _ema.expiryMinutes,
-            5,
-            120,
+            15,
+            240,
             (v) => _set(_ema.copyWith(expiryMinutes: v)),
-            step: 5,
+            subtitle: 'La notificación sigue en la barra hasta que pasan',
+            step: 15,
           ),
           _numberTile(
             'fixed_expiry',

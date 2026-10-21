@@ -198,7 +198,7 @@ object MorningWatcher {
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setContentIntent(content)
-            .setAutoCancel(true)
+            .setAutoCancel(false) // Se queda hasta contestar (lo quita la app) o caducar.
             .build()
         manager.notify(NOTIFICATION_ID_BASE + item.id, notification)
     }

@@ -109,7 +109,18 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: HomeScreen(config: config)));
   }
 
-  group('Envío a Google Drive', () {
+  /// Menú → «Ajustes del estudio» → «Conectar» en la tarjeta de Google Drive.
+  Future<void> openDrive(WidgetTester tester) async {
+    await tester.tap(find.byKey(const ValueKey('home_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ajustes del estudio'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('connection_drive_card')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('connection_drive')));
+    await tester.pumpAndSettle();
+  }
+
+  group('Conexión con Google Drive', () {
     testWidgets('pegar la dirección y la clave, probar y guardar', (tester) async {
       DriveUpload.client = script(
         answer: (params) => params['key'] == studyKey
@@ -117,11 +128,9 @@ void main() {
             : {'ok': false, 'code': 'clave', 'message': 'La clave no es la de este estudio.'},
       );
       await openHome(tester);
-      await tester.tap(find.byKey(const ValueKey('home_menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Envío a Google Drive'));
-      await tester.pumpAndSettle();
+      await openDrive(tester);
       expect(find.byType(DriveUploadScreen), findsOneWidget);
+      expect(find.text('Conexión con Google Drive'), findsOneWidget);
 
       await tester.enterText(find.byKey(const ValueKey('drive_url')), scriptUrl);
       await tester.enterText(find.byKey(const ValueKey('drive_key')), 'abcdefabcdefabcdefabcdef');
@@ -140,6 +149,9 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('drive_save')));
       await tester.pumpAndSettle();
       expect(find.byType(DriveUploadScreen), findsNothing);
+      expect(find.text('Conectado · aún no se ha enviado nada'), findsOneWidget);
+      expect(find.text('Cambiar'), findsOneWidget);
+      expect(find.textContaining('salen a Google Drive'), findsOneWidget);
       expect(DriveUploadSettings.instance.url, scriptUrl);
       expect(DriveUploadSettings.instance.key, studyKey);
       expect((await SharedPreferences.getInstance()).getString('drive_upload_url'), scriptUrl);
@@ -147,10 +159,7 @@ void main() {
 
     testWidgets('pegar el enlace del estudio rellena la dirección y la clave', (tester) async {
       await openHome(tester);
-      await tester.tap(find.byKey(const ValueKey('home_menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Envío a Google Drive'));
-      await tester.pumpAndSettle();
+      await openDrive(tester);
       expect(find.byKey(const ValueKey('drive_scan')), findsOneWidget);
 
       await tester.enterText(find.byKey(const ValueKey('drive_url')), '$scriptUrl?key=$studyKey');
@@ -162,10 +171,7 @@ void main() {
     testWidgets('sin la dirección o la clave completas no deja probar ni guardar', (tester) async {
       DriveUpload.client = script();
       await openHome(tester);
-      await tester.tap(find.byKey(const ValueKey('home_menu')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Envío a Google Drive'));
-      await tester.pumpAndSettle();
+      await openDrive(tester);
 
       await tester.enterText(find.byKey(const ValueKey('drive_url')), 'script.google.com/macros/s/x/exec');
       await tester.enterText(find.byKey(const ValueKey('drive_key')), studyKey);
@@ -236,7 +242,9 @@ void main() {
       await openHome(tester);
       await tester.tap(find.byKey(const ValueKey('home_menu')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Exportar registros a un archivo'));
+      await tester.tap(find.text('Ajustes del estudio'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('study_export')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('export_confirm')));
       await pumpUntil(tester, find.byKey(const ValueKey('export_result')));

@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/database/compendium_repository.dart';
 import '../../core/database/database_helper.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/effort_slider.dart';
 import '../compendium/compendium_picker.dart';
 import 'ema_prompt.dart';
 import 'ema_repository.dart';
@@ -161,15 +163,6 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
     Navigator.of(context).pop(saved);
   }
 
-  static String intensityLabel(int value) {
-    if (value == 0) return '0 · Reposo, nada de esfuerzo';
-    if (value <= 2) return '$value · Muy suave';
-    if (value <= 4) return '$value · Moderado';
-    if (value <= 6) return '$value · Algo intenso';
-    if (value <= 8) return '$value · Muy intenso';
-    return '$value · Máximo';
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -256,7 +249,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
 
   Widget _loggedCard() => Card(
         key: const ValueKey('exercise_logged'),
-        color: Colors.green.shade50,
+        color: context.tint(Colors.green),
         margin: const EdgeInsets.only(bottom: 20),
         child: Padding(
           padding: const EdgeInsets.all(12),
@@ -274,7 +267,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
                 ),
               Text(
                 'No hace falta volver a apuntarlo. Si marcas «Sí», añade solo el ejercicio que no esté aquí.',
-                style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                style: context.hintStyle,
               ),
             ],
           ),
@@ -305,9 +298,9 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
             ListTile(
               key: ValueKey('exercise_activity_$index'),
               contentPadding: EdgeInsets.zero,
-              leading: const Icon(Icons.search, color: Colors.green),
-              title: Text(s.activity?.description ?? 'Tipo de ejercicio'),
-              subtitle: Text(s.activity?.heading ?? 'Buscar en el compendio de actividades'),
+              leading: Icon(s.activity == null ? Icons.search : Icons.check_circle, color: context.accent(Colors.green)),
+              title: Text(s.activity?.description ?? 'Buscar el ejercicio'),
+              subtitle: Text(s.activity?.heading ?? 'Correr, pesas, fútbol, natación...'),
               trailing: const Icon(Icons.arrow_forward_ios, size: 16),
               onTap: () => _pickActivity(s),
             ),
@@ -322,16 +315,10 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
               }),
             ),
             const SizedBox(height: 12),
-            Text('Intensidad percibida: ${intensityLabel(s.intensity.round())}'),
-            Slider(
-              value: s.intensity,
-              min: 0,
-              max: 10,
-              divisions: 10,
-              label: s.intensity.round().toString(),
-              activeColor: Colors.green,
-              onChanged: (v) => setState(() => s.intensity = v),
-            ),
+            const Text('¿Cuánto esfuerzo te supuso?', style: TextStyle(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 6),
+            EffortSlider(value: s.intensity, color: Colors.green, onChanged: (v) => setState(() => s.intensity = v)),
+            const SizedBox(height: 12),
             TextField(
               controller: s.notes,
               maxLines: 2,

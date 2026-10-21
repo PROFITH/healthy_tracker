@@ -5,12 +5,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/constants/app_config.dart';
 import '../../core/network/redcap_service.dart';
 import '../../core/network/redcap_settings.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
 import '../ema/ema_config.dart';
 import '../ema/ema_service.dart';
 import '../home/home_screen.dart';
-import '../settings/redcap_settings_screen.dart';
+import '../settings/connection_tiles.dart';
 
 /// Primera pantalla: con REDCap, descarga la configuración del participante
 /// (Día 0); sin REDCap, o si la descarga falla, se configura aquí mismo y
@@ -60,7 +61,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final participantId = _idController.text.trim();
     if (participantId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor, introduce el ID asignado en el estudio.')),
+        const SnackBar(content: Text('Escribe el código de participante que te ha dado el equipo del estudio.')),
       );
       return null;
     }
@@ -166,10 +167,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     await _start(studyConfig);
   }
 
-  Future<void> _openRedcapSettings() async {
-    await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const RedcapSettingsScreen()));
+  /// Al volver de una pantalla de conexión: con una conexión nueva se vuelve
+  /// a intentar la descarga.
+  void _connectionsChanged() {
     if (!mounted) return;
-    // Con una conexión nueva se vuelve a intentar la descarga.
     setState(() {
       _fetchFailed = false;
       _fetchError = null;
@@ -177,46 +178,39 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     });
   }
 
-  Widget _redcapStatus() {
-    final settings = RedcapSettings.instance;
-    final connected = settings.hasToken;
-    return Card(
-      key: const ValueKey('onboarding_redcap_status'),
-      color: connected ? Colors.teal.shade50 : Colors.grey.shade100,
-      child: ListTile(
-        leading: Icon(connected ? Icons.cloud_done : Icons.phone_android, color: Colors.teal),
-        title: Text(connected ? 'REDCap: ${settings.summary}' : 'Sin REDCap'),
-        subtitle: Text(
-          connected
+  /// REDCap y Google Drive, al mismo nivel. Las dos son opcionales.
+  List<Widget> _connections() => [
+        const Text('Conexiones (opcional)', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text(
+          RedcapSettings.instance.hasToken
               ? 'La configuración del participante se descarga de REDCap.'
-              : 'Es opcional. Los registros se guardarán solo en este móvil.',
+              : 'Sin REDCap, los formularios se eligen aquí abajo.',
+          style: context.hintStyle,
         ),
-        trailing: TextButton(
-          key: const ValueKey('onboarding_redcap_settings'),
-          onPressed: _openRedcapSettings,
-          child: Text(connected ? 'Cambiar' : 'Conectar'),
+        const SizedBox(height: 8),
+        ConnectionTiles(key: const ValueKey('onboarding_connections'), onChanged: _connectionsChanged),
+      ];
+
+  Widget _startButton(String key, String label, VoidCallback onPressed) => FilledButton(
+        key: ValueKey(key),
+        onPressed: _isLoading ? null : onPressed,
+        style: FilledButton.styleFrom(
+          backgroundColor: AppTheme.seed,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 16),
         ),
-      ),
-    );
-  }
+        child: _isLoading
+            ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(color: Colors.white))
+            : Text(label, style: const TextStyle(fontSize: 16)),
+      );
 
   List<Widget> _redcapSetup() => [
-        ElevatedButton(
-          key: const ValueKey('onboarding_fetch'),
-          onPressed: _isLoading ? null : _connectParticipant,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.teal,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-          ),
-          child: _isLoading
-              ? const CircularProgressIndicator(color: Colors.white)
-              : const Text('Sincronizar e Iniciar Estudio', style: TextStyle(fontSize: 16)),
-        ),
+        _startButton('onboarding_fetch', 'Descargar la configuración y empezar', _connectParticipant),
         if (_fetchFailed) ...[
           const SizedBox(height: 16),
           Card(
-            color: Colors.orange.shade50,
+            color: context.tint(Colors.orange),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: Column(
@@ -303,24 +297,13 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         TextWithIcons(
           RedcapSettings.instance.hasToken
               ? 'Los registros se guardan en el móvil y se envían a REDCap con [sync] cuando haya conexión. '
-                  'Los avisos se ajustan después en [menu] → «Ajustes de avisos».'
-              : 'Sin REDCap, los registros se guardan solo en este móvil. Si más adelante se configura la conexión, '
-                  '[sync] enviará todo lo pendiente. Los avisos se ajustan después en [menu] → «Ajustes de avisos».',
-          style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+                  'Los avisos se ajustan después en [menu] → «Ajustes del estudio».'
+              : 'Sin conexión, los registros se guardan solo en este móvil; si más adelante se configura una, '
+                  '[sync] enviará todo lo pendiente. Los avisos se ajustan después en [menu] → «Ajustes del estudio».',
+          style: context.hintStyle,
         ),
         const SizedBox(height: 16),
-        ElevatedButton(
-          key: const ValueKey('onboarding_start_local'),
-          onPressed: _isLoading ? null : _startLocal,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: Colors.teal,
-            foregroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(vertical: 16),
-          ),
-          child: _isLoading
-              ? const CircularProgressIndicator(color: Colors.white)
-              : const Text('Iniciar estudio sin REDCap', style: TextStyle(fontSize: 16)),
-        ),
+        _startButton('onboarding_start_local', 'Empezar el estudio', _startLocal),
       ];
 
   @override
@@ -328,43 +311,39 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('HealthyTracker'),
-        backgroundColor: Colors.teal,
+        backgroundColor: AppTheme.seed,
         foregroundColor: Colors.white,
       ),
       body: ListView(
         padding: const EdgeInsets.all(24.0),
         children: [
-          const Icon(
-            Icons.health_and_safety,
-            size: 80,
-            color: Colors.teal,
-          ),
-          const SizedBox(height: 24),
+          Icon(Icons.health_and_safety, size: 72, color: context.accent(AppTheme.seed)),
+          const SizedBox(height: 16),
           const Text(
-            'Bienvenido a HealthyTracker',
+            'Empezar el estudio',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Proyecto de investigación sobre nutrición y actividad física',
+          const SizedBox(height: 6),
+          Text(
+            'Esta pantalla la rellena el equipo del estudio contigo.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 14, color: Colors.grey),
+            style: context.hintStyle,
           ),
           const SizedBox(height: 24),
-          _redcapStatus(),
-          const SizedBox(height: 16),
           TextField(
             key: const ValueKey('onboarding_id'),
             controller: _idController,
             decoration: const InputDecoration(
-              labelText: 'ID del Participante',
-              hintText: 'Ejemplo: 1, 2, 3...',
+              labelText: 'Código de participante',
+              hintText: 'Ejemplo: R4H_001',
               border: OutlineInputBorder(),
               prefixIcon: Icon(Icons.person_pin),
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
+          ..._connections(),
+          const SizedBox(height: 24),
           ...(_local ? _localSetup() : _redcapSetup()),
         ],
       ),

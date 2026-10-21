@@ -1,6 +1,6 @@
 # Records file (`healthy_tracker_export`)
 
-The UGR's REDCap only accepts connections from the UGR network or its VPN, so a participant's phone cannot send from home. The phone can instead write its records to a file, which reaches a computer either through the study's Google Drive folder ([drive_upload.md](drive_upload.md)) or by cable (home screen menu → **Exportar registros a un archivo**). lab_protocol_timer then sends the file to REDCap with **Enviar a REDCap los registros del móvil (healthy_tracker)…**.
+The UGR's REDCap only accepts connections from the UGR network or its VPN, so a participant's phone cannot send from home. The phone can instead write its records to a file, which reaches a computer either through the study's Google Drive folder ([drive_upload.md](drive_upload.md)) or by cable (home screen menu → **Ajustes del estudio** → **Exportar registros a un archivo**). lab_protocol_timer then sends the file to REDCap with **Enviar a REDCap los registros del móvil (healthy_tracker)…**.
 
 ## What goes in a file
 

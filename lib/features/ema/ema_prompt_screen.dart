@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/database/compendium_repository.dart';
+import '../../core/theme/app_theme.dart';
 import '../compendium/compendium_picker.dart';
 import 'ema_prompt.dart';
 import 'ema_repository.dart';
@@ -58,6 +59,13 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
     final prompt = await _repository.getById(widget.promptId);
     if (prompt != null && prompt.isOpenAt(now)) {
       await _repository.markOpened(widget.promptId, now);
+    }
+    if (prompt != null) {
+      // El periodo propuesto acaba cuando llegó el aviso, no cuando se abre:
+      // se puede contestar hasta un par de horas después.
+      final at = prompt.scheduledTime;
+      _end = DateTime(at.year, at.month, at.day, at.hour, at.minute);
+      _start = _end.subtract(Duration(minutes: widget.recallMinutes));
     }
     var recent = <CompendiumActivity>[];
     if (prompt != null) {
@@ -155,6 +163,15 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
           '¿Qué estabas haciendo justo antes de este aviso?',
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
+        if (DateTime.now().difference(prompt.scheduledTime) > const Duration(minutes: 10))
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              'El aviso llegó a las ${TimeRangeField.clock(prompt.scheduledTime)}.',
+              key: const ValueKey('ema_prompt_time'),
+              style: context.hintStyle,
+            ),
+          ),
         const SizedBox(height: 12),
         if (_recent.isNotEmpty && _activity == null) ...[
           Wrap(
@@ -172,7 +189,7 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
           const SizedBox(height: 8),
         ],
         Card(
-          color: _activity == null ? null : Colors.teal.shade50,
+          color: _activity == null ? null : context.tint(Colors.teal),
           child: ListTile(
             key: const ValueKey('ema_pick_activity'),
             leading: const Icon(Icons.search, color: Colors.teal),

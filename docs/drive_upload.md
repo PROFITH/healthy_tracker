@@ -1,6 +1,6 @@
 # Upload to Google Drive
 
-The UGR's REDCap only accepts connections from the UGR network or its VPN, so the phones cannot send their records from home. With **Envío a Google Drive** set up, each phone sends what has not left it yet, with its photos, to a Google Drive folder of the study; lab_protocol_timer sends that folder to REDCap from a computer with the VPN.
+The UGR's REDCap only accepts connections from the UGR network or its VPN, so the phones cannot send their records from home. With the **Google Drive** connection set up, each phone sends what has not left it yet, with its photos, to a Google Drive folder of the study; lab_protocol_timer sends that folder to REDCap from a computer with the VPN.
 
 ```
 phone ──HTTPS──▶ Apps Script web app (study account) ──▶ Drive folder / <participant> / healthy_tracker_….json
@@ -30,7 +30,7 @@ After a change to the script, **Implementar** → **Gestionar implementaciones**
 
 ## Setting up a phone
 
-Home screen menu → **Envío a Google Drive** → **Escanear el código QR del estudio** (or paste the study link; the address and the key fill in) → **Probar envío**, which must answer with the folder's name → **Guardar**. **Quitar el envío a Google Drive** turns it off; ⟳ then sends to REDCap again.
+On the first screen, or from the home screen menu → **Ajustes del estudio** → **Conexiones**, the Google Drive card sits beside the REDCap one: **Conectar** → **Conexión con Google Drive** → **Escanear el código QR del estudio** (or paste the study link; the address and the key fill in) → **Probar envío**, which must answer with the folder's name → **Guardar**. The card then shows `Conectado` and the last upload. **Quitar la conexión con Google Drive** turns it off; ⟳ then sends to REDCap again (if connected). The screen carries no explanation text, because the app is for the participant; this page and [study_setup.md](study_setup.md) are the reference for the team.
 
 ## On the computer
 

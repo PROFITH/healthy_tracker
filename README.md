@@ -11,7 +11,8 @@ The app can connect to **REDCap (Research Electronic Data Capture)**, by default
 ### 1. Dynamic Onboarding & Study Configuration
 - **Persistent Session Binding:** Participants are onboarded via REDCap Record ID or QR code. Once configured, sessions persist across app restarts to prevent accidental data reassignment.
 - **Dynamic Module Provisioning:** Automatically enables or disables research modules (`Eating`, `Sleeping`, `Non-Wear`, `Generic Physical Activity`) and configures assigned device lists and shortcuts based on the Day 0 onboarding JSON from REDCap. Without REDCap, the modules and devices are chosen on the first screen.
-- **First-Run Tutorial:** After the first screen, the participant walks through a filled-in model of each of their forms with how to fill in every section, and their prompt times (see [docs/forms.md](docs/forms.md#tutorial)).
+- **First-Run Tutorial:** After the first screen, a short tutorial explains the prompts, shows each of the participant's forms filled in with an example, and ends by saying they can register anything at any time (see [docs/forms.md](docs/forms.md#tutorial)).
+- **Made for the participant:** The home screen shows what they registered today and four big buttons (**Comida**, **Sueño**, **Actividad**, **Sin dispositivo**); the forms are short questions with one-tap options and a perceived-effort scale; the theme can be light, dark or the phone's. Everything the research team sets lives under menu → **Ajustes del estudio** (see [docs/study_setup.md](docs/study_setup.md)).
 
 ### 2. Offline-First Architecture & Local Databases (SQLite)
 - **Compendium of Physical Activities:** Embedded local database mapping activities to standard 5-digit codes, categories, descriptions in Spanish, and MET values.
@@ -22,15 +23,15 @@ The app can connect to **REDCap (Research Electronic Data Capture)**, by default
 - **Sleeping (Rest & Recovery):** Record nocturnal sleep and daytime naps, timestamps (onset/wake), subjective quality ratings, and nocturnal awakenings.
 - **Generic Physical Activity:** Filter authorized study activities, set Borg Rating of Perceived Exertion (RPE 0–10), and optionally record/upload validation videos (up to 5 minutes) via camera or gallery.
 - **Non-Wear Time (Code 00000):** Track sensor removal periods across assigned devices (e.g., wrist, thigh), removal rationale (mandatory vs. discomfort), and concurrent replacement activities.
-- **Random Prompts (EMA, optional):** Stratified random notifications during the free-living days ask "What are you doing right now?" (one tap) and an optional effort rating (0–10). Enabled per participant from REDCap; see [docs/ema.md](docs/ema.md).
+- **Random Prompts (EMA, optional):** Stratified random notifications during the free-living days ask "What were you doing just before this prompt?"; the notification stays in the tray until it is answered or its time runs out (2 hours by default). Set in the app; see [docs/ema.md](docs/ema.md).
 
 ### 4. Robust Two-Phase REDCap Synchronization (optional)
 - **Tabular Data Payload:** Batches all pending SQLite records into repeated instrument instances (`healthy_tracker`) under the records event (Day 8 by default; none in a classic project).
 - **Multipart Media Uploads:** Uploads captured plate photos (`meal_photo`) and activity videos (`act_video`) with extended network timeouts and transaction safety (`is_synced` flag).
 
 ### 5. When the phone cannot reach REDCap
-- **Upload to Google Drive (optional):** The phone sends what has not left it yet, with its photos, to the study's Google Drive folder through a small Apps Script that can only save files there; lab_protocol_timer sends the folder to REDCap from a computer with the VPN, skipping what REDCap already has. See [docs/drive_upload.md](docs/drive_upload.md).
-- **Export to a file:** Home screen menu → **Exportar registros a un archivo** saves everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Format: [docs/export_format.md](docs/export_format.md).
+- **Upload to Google Drive (optional):** The phone sends what has not left it yet, with its photos, to the study's Google Drive folder through a small Apps Script that can only save files there; lab_protocol_timer sends the folder to REDCap from a computer with the VPN, skipping what REDCap already has. The connection sits beside the REDCap one, on the first screen and in **Ajustes del estudio** → **Conexiones**. See [docs/drive_upload.md](docs/drive_upload.md).
+- **Export to a file:** Home screen menu → **Ajustes del estudio** → **Exportar registros a un archivo** saves everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Format: [docs/export_format.md](docs/export_format.md).
 - **Photos kept by the app:** Meal photos are copied into the app's own storage when the form is saved (`fotos_comidas`), because the system may empty the cache where the camera leaves them before they reach REDCap. Photos of earlier versions still in the cache are copied at start-up.
 
 ---
@@ -74,9 +75,9 @@ flutter run
 flutter build apk --release
 ```
 
-REDCap is optional. Without a connection the app works offline and keeps every record on the phone; the sync button then says how many records are waiting and offers to set up the connection, and sends them all once it exists.
+REDCap is optional. Without a connection the app works offline and keeps every record on the phone; the sync button then says how many records are waiting and offers to set up the connection, and sends them all once it exists. What the research team sets on each phone, and where, is in [docs/study_setup.md](docs/study_setup.md).
 
-The connection is set inside the app, on the first screen (**Conectar**) or later from the home screen menu → **Conexión con REDCap**:
+The connection is set inside the app, on the first screen (**Conectar** on the REDCap card) or later from the home screen menu → **Ajustes del estudio** → **Conexiones**:
 
 - **API URL**: `https://minerva.ugr.es/api/` by default, the address the UGR gives for its REDCap. It must be `https://`; `https://` and `api/` are added when missing. The UGR's REDCap only accepts connections from the UGR network or its VPN (`redcap.ugr.es` does not even resolve outside it), so a phone can only send from the UGR's Wi-Fi; elsewhere the records stay on the phone, and the error says why. For participants at home, use the [upload to Google Drive](docs/drive_upload.md) or the export to a file.
 - **Token**: the project's API token (32 hexadecimal characters), pasted or typed. It is stored only on the phone (SharedPreferences, private to the app; Android backup is off), always shown masked (`••••` and the last 4 characters) and never written in the code. **Quitar token** removes it.

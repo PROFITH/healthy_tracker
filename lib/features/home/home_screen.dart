@@ -3,25 +3,28 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
 import '../../core/constants/app_config.dart';
+import '../../core/database/database_helper.dart';
 import '../../core/export/drive_upload.dart';
-import '../../core/export/records_export.dart';
 import '../../core/network/redcap_service.dart';
 import '../../core/network/redcap_settings.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
+import '../ema/ema_banner.dart';
 import '../forms/eating/eating_form_screen.dart';
-import '../forms/sleeping/sleeping_form_screen.dart';
 import '../forms/generic/generic_form_screen.dart';
 import '../forms/non_wear/non_wear_form_screen.dart';
-import '../ema/ema_banner.dart';
-import '../ema/ema_config.dart';
-import '../ema/ema_settings_screen.dart';
-import '../ema/notification_check_screen.dart';
+import '../forms/sleeping/sleeping_form_screen.dart';
 import '../settings/drive_upload_screen.dart';
 import '../settings/redcap_settings_screen.dart';
+import '../settings/study_settings_screen.dart';
 import '../tutorial/tutorial_screen.dart';
 
+/// Pantalla principal: los avisos por contestar, lo registrado hoy y un botón
+/// grande por cada cosa que se puede apuntar. Lo del equipo del estudio
+/// (conexiones, avisos, exportar) está en el menú, en «Ajustes del estudio».
 class HomeScreen extends StatefulWidget {
   final AppStudyConfig config;
 
@@ -36,14 +39,18 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
-  AppStudyConfig get config => widget.config;
+  late AppStudyConfig _config = widget.config;
+  Map<String, int> _today = const {};
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     // Con el envío a Google Drive, lo nuevo sale al abrir la app.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _upload());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _upload();
+      _refreshToday();
+    });
     if (widget.showTutorial) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _openTutorial();
@@ -59,34 +66,70 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _upload();
+    if (state == AppLifecycleState.resumed) {
+      _upload();
+      _refreshToday();
+    }
   }
 
   /// Envía a Google Drive lo nuevo, si está configurado; tras guardar un
   /// formulario, aunque haga poco del último envío.
   void _upload({bool afterForm = false}) {
     unawaited(DriveUpload.maybeUpload(
-      config.participantId,
+      _config.participantId,
       minInterval: afterForm ? const Duration(seconds: 30) : DriveUpload.autoInterval,
     ));
   }
 
-  Future<void> _openDriveUpload() async {
-    await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const DriveUploadScreen()));
+  Future<void> _refreshToday() async {
+    try {
+      final counts = await DatabaseHelper.instance.countsOn(_config.participantId, DateTime.now());
+      if (mounted) setState(() => _today = counts);
+    } catch (e) {
+      debugPrint('No se pudo leer lo registrado hoy: $e');
+    }
+  }
+
+  /// Abre un formulario y, al volver, actualiza el resumen y envía lo nuevo.
+  Future<void> _openForm(Widget form) async {
+    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => form));
+    _upload(afterForm: true);
+    await _refreshToday();
   }
 
   void _openTutorial() {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TutorialScreen(config: config)));
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => TutorialScreen(config: _config)));
+  }
+
+  Future<void> _openStudySettings() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => StudySettingsScreen(
+          config: _config,
+          onEmaChanged: (ema) {
+            if (mounted) setState(() => _config = _config.withEma(ema));
+          },
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
   }
 
   Future<void> _openRedcapSettings() async {
     await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const RedcapSettingsScreen()));
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _openDriveUpload() async {
+    await Navigator.of(context).push<bool>(MaterialPageRoute(builder: (_) => const DriveUploadScreen()));
+    if (mounted) setState(() {});
   }
 
   static int _total(Map<String, int> counts) => counts.values.fold(0, (sum, n) => sum + n);
 
-  /// Sincronizar: envía lo pendiente si hay token; si no, cuenta lo que hay
-  /// guardado en el móvil y dice dónde se configura REDCap.
+  /// ⟳: envía lo pendiente a Google Drive si está configurado, si no a REDCap
+  /// con token; sin nada de eso, cuenta lo guardado en el móvil y dice dónde
+  /// se configura la conexión.
   Future<void> _sync() async {
     if (DriveUploadSettings.instance.isConfigured) {
       await _sendToDrive();
@@ -103,8 +146,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           content: TextWithIcons(
             '${pending == 1 ? 'Hay 1 registro guardado' : 'Hay $pending registros guardados'} en este móvil, '
             'a salvo aunque no se envíen.\n\n'
-            'Para enviarlos hay que configurar la conexión en el menú [menu] → «Conexión con REDCap». '
-            'Después, este botón enviará todo lo pendiente.',
+            'Para enviarlos hay que configurar una conexión en el menú [menu] → «Ajustes del estudio» → '
+            '«Conexiones». Después, este botón enviará todo lo pendiente.',
           ),
           actions: [
             TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cerrar')),
@@ -116,7 +159,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
         ),
       );
-      if (configure == true && mounted) await _openRedcapSettings();
+      if (configure == true && mounted) await _openStudySettings();
       return;
     }
 
@@ -124,7 +167,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       const SnackBar(content: Text('Sincronizando registros con REDCap...')),
     );
 
-    final totalSynced = _total(await RedCapService.syncAllData(config.participantId));
+    final totalSynced = _total(await RedCapService.syncAllData(_config.participantId));
     final remaining = _total(await RedCapService.pendingCounts());
     final error = RedCapService.lastError;
 
@@ -182,7 +225,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     messenger.showSnackBar(const SnackBar(content: Text('Enviando los registros a Google Drive...')));
     String count(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
     try {
-      final result = await DriveUpload.uploadNew(config.participantId);
+      final result = await DriveUpload.uploadNew(_config.participantId);
       messenger.hideCurrentSnackBar();
       messenger.showSnackBar(
         SnackBar(
@@ -211,10 +254,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 Text(error.message),
                 if (error.detail != null) ...[
                   const SizedBox(height: 6),
-                  SelectableText(
-                    'Detalle técnico: ${error.detail}',
-                    style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-                  ),
+                  SelectableText('Detalle técnico: ${error.detail}', style: TextStyle(fontSize: 12, color: context.hint)),
                 ],
                 const SizedBox(height: 12),
                 Text(
@@ -238,96 +278,54 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Para cuando el móvil no llega a REDCap: guarda en Descargas un archivo
-  /// con lo que no ha llegado, que se pasa al ordenador por cable y se envía
-  /// con lab_protocol_timer.
-  Future<void> _exportRecords() async {
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Exportar registros a un archivo'),
-        content: const SingleChildScrollView(
-          child: Text(
-            'Se guarda en Descargas › healthy_tracker un archivo con todos los registros que no han llegado a '
-            'REDCap desde este móvil, con sus fotos.\n\n'
-            'Después, conecta el móvil al ordenador por cable, copia el archivo y envíalo a REDCap con '
-            'lab_protocol_timer («Enviar a REDCap los registros del móvil…»). Desde ese momento, ⟳ ya no los '
-            'envía, para no duplicarlos.',
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancelar')),
-          FilledButton(
-            key: const ValueKey('export_confirm'),
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Exportar'),
-          ),
-        ],
-      ),
-    );
-    if (go != true || !mounted) return;
-
-    final navigator = Navigator.of(context);
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const AlertDialog(
-        content: Row(
-          children: [
-            CircularProgressIndicator(),
-            SizedBox(width: 20),
-            Expanded(child: Text('Exportando los registros…')),
-          ],
-        ),
-      ),
-    );
-    String title;
-    String message;
-    String? location;
-    try {
-      final saved = await RecordsExport.exportToDownloads(config.participantId);
-      final result = saved.result;
-      location = saved.location;
-      if (location == null) {
-        title = 'Nada que exportar';
-        message = 'Todo lo guardado en este móvil ya está en REDCap.';
-      } else {
-        String count(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
-        final attachments = [
-          if (result.photos > 0) count(result.photos, 'foto', 'fotos'),
-          if (result.videos > 0) count(result.videos, 'vídeo', 'vídeos'),
-        ];
-        title = 'Archivo guardado';
-        message = '${count(result.records, 'registro', 'registros')}'
-            '${attachments.isEmpty ? '' : ' y ${attachments.join(' y ')}'}, en:\n\n'
-            '$location\n\n'
-            'Conecta el móvil al ordenador por cable, en modo «Transferencia de archivos», copia el archivo a la '
-            'carpeta de la visita y envíalo con lab_protocol_timer.'
-            '${result.missingFiles == 0 ? '' : '\n\n${result.missingFiles == 1 ? 'Falta 1 foto o vídeo, que ya no estaba' : 'Faltan ${result.missingFiles} fotos o vídeos, que ya no estaban'} en el móvil; sus registros van igual.'}';
-      }
-    } catch (e) {
-      title = 'No se pudo exportar';
-      message = 'Los registros siguen en el móvil, sin cambios.\n\nDetalle técnico: $e';
-    }
-    navigator.pop();
-    if (!mounted) return;
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        key: const ValueKey('export_result'),
-        title: Text(title),
-        content: SingleChildScrollView(child: SelectableText(message)),
-        actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cerrar'))],
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
+    final config = _config;
+    final tiles = <Widget>[
+      if (config.enableEating)
+        _ActionTile(
+          key: const ValueKey('home_meal'),
+          icon: Icons.restaurant,
+          color: EatingFormScreen.color,
+          title: 'Comida',
+          subtitle: 'Foto y qué has comido',
+          onTap: () => _openForm(EatingFormScreen(participantId: config.participantId)),
+        ),
+      if (config.enableSleeping)
+        _ActionTile(
+          key: const ValueKey('home_sleep'),
+          icon: Icons.bedtime,
+          color: SleepingFormScreen.color,
+          title: 'Sueño',
+          subtitle: 'La noche o una siesta',
+          onTap: () => _openForm(SleepingFormScreen(participantId: config.participantId)),
+        ),
+      if (config.enableGenericActivity)
+        _ActionTile(
+          key: const ValueKey('home_activity'),
+          icon: Icons.directions_run,
+          color: GenericFormScreen.color,
+          title: 'Actividad',
+          subtitle: 'Caminar, correr, limpiar...',
+          onTap: () => _openForm(GenericFormScreen(participantId: config.participantId)),
+        ),
+      if (config.enableNonWear)
+        _ActionTile(
+          key: const ValueKey('home_non_wear'),
+          icon: Icons.watch_off,
+          color: NonWearFormScreen.color,
+          title: 'Sin dispositivo',
+          subtitle: 'Me lo he quitado un rato',
+          onTap: () => _openForm(
+            NonWearFormScreen(participantId: config.participantId, availableDevices: config.nonWearDevices),
+          ),
+        ),
+    ];
+
     return Scaffold(
       appBar: AppBar(
-        title: Text('HealthyTracker (${config.participantId})'),
-        backgroundColor: Colors.teal,
+        title: const Text('HealthyTracker'),
+        backgroundColor: AppTheme.seed,
         foregroundColor: Colors.white,
         actions: [
           IconButton(
@@ -341,183 +339,190 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           PopupMenuButton<String>(
             key: const ValueKey('home_menu'),
             onSelected: (value) async {
-              final navigator = Navigator.of(context);
               switch (value) {
                 case 'tutorial':
                   _openTutorial();
-                case 'redcap':
-                  await _openRedcapSettings();
-                case 'export':
-                  await _exportRecords();
-                case 'drive':
-                  await _openDriveUpload();
-                case 'check':
-                  navigator.push(MaterialPageRoute(builder: (_) => NotificationCheckScreen(config: config)));
-                case 'settings':
-                  final saved = await navigator.push<EmaConfig>(
-                    MaterialPageRoute(builder: (_) => EmaSettingsScreen(config: config)),
-                  );
-                  if (saved != null) {
-                    navigator.pushReplacement(
-                      MaterialPageRoute(builder: (_) => HomeScreen(config: config.withEma(saved))),
-                    );
-                  }
+                case 'theme':
+                  await showThemeDialog(context);
+                case 'study':
+                  await _openStudySettings();
               }
             },
             itemBuilder: (_) => const [
-              PopupMenuItem(value: 'tutorial', child: Text('Ver tutorial')),
-              PopupMenuItem(value: 'settings', child: Text('Ajustes de avisos')),
-              PopupMenuItem(value: 'check', child: Text('Comprobar avisos')),
-              PopupMenuItem(value: 'redcap', child: Text('Conexión con REDCap')),
-              PopupMenuItem(value: 'drive', child: Text('Envío a Google Drive')),
-              PopupMenuItem(value: 'export', child: Text('Exportar registros a un archivo')),
+              PopupMenuItem(
+                value: 'tutorial',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.school_outlined),
+                  title: Text('Ver tutorial'),
+                ),
+              ),
+              PopupMenuItem(
+                value: 'theme',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.brightness_6_outlined),
+                  title: Text('Tema claro u oscuro'),
+                ),
+              ),
+              PopupMenuDivider(),
+              PopupMenuItem(
+                value: 'study',
+                child: ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.settings_outlined),
+                  title: Text('Ajustes del estudio'),
+                ),
+              ),
             ],
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: ListView(
-          children: [
-            const SizedBox(height: 20),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+        children: [
+          // Avisos por contestar (EMA)
+          if (config.ema.enabled)
+            EmaBanner(
+              participantId: config.participantId,
+              recallMinutes: config.ema.recallMinutes,
+              onAnswered: _refreshToday,
+            ),
+          _TodayCard(counts: _today, participantId: config.participantId),
+          const SizedBox(height: 20),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 10),
+            child: Text('¿Qué quieres registrar?', style: Theme.of(context).textTheme.titleMedium),
+          ),
+          GridView.count(
+            crossAxisCount: 2,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            childAspectRatio: 1.25,
+            children: tiles,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'No hace falta esperar a los avisos: apunta lo que quieras en cualquier momento.',
+            textAlign: TextAlign.center,
+            style: context.hintStyle,
+          ),
+        ],
+      ),
+    );
+  }
+}
 
-            // Aviso aleatorio pendiente (EMA)
-            if (config.ema.enabled)
-              EmaBanner(
-                participantId: config.participantId,
-                recallMinutes: config.ema.recallMinutes,
-              ),
+/// Botón grande de la pantalla principal.
+class _ActionTile extends StatelessWidget {
+  final IconData icon;
+  final Color color;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
-            // 1. MÓDULO NON-WEAR (Me he quitado el dispositivo)
-            if (config.enableNonWear)
-              _buildModuleCard(
-                context: context,
-                title: 'Me he quitado el dispositivo',
-                subtitle: 'Registrar periodo sin llevar el dispositivo',
-                icon: Icons.watch_off,
-                color: Colors.red,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => NonWearFormScreen(
-                        participantId: config.participantId,
-                        availableDevices: config.nonWearDevices,
-                      ),
-                    ),
-                  ).then((_) => _upload(afterForm: true));
-                },
-              ),
+  const _ActionTile({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
 
-            // 2. MÓDULO GENERIC ACTIVITY (Actividad Física / Ejercicio)
-            if (config.enableGenericActivity)
-              _buildModuleCard(
-                context: context,
-                title: 'Registrar Actividad',
-                subtitle: 'Caminar, correr, limpiar, etc.',
-                icon: Icons.directions_run,
-                color: Colors.green,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => GenericFormScreen(
-                        participantId: config.participantId,
-                      ),
-                    ),
-                  ).then((_) => _upload(afterForm: true));
-                },
-              ),
-
-            // 3. MÓDULO SLEEPING (Descanso / Sueño)
-            if (config.enableSleeping)
-              _buildModuleCard(
-                context: context,
-                title: 'Registrar Sueño / Descanso',
-                subtitle: 'Sueño nocturno o siestas',
-                icon: Icons.bedtime,
-                color: Colors.indigo,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => SleepingFormScreen(
-                        participantId: config.participantId,
-                      ),
-                    ),
-                  ).then((_) => _upload(afterForm: true));
-                },
-              ),
-
-            // 4. MÓDULO EATING (Ingesta / Nutrición)
-            if (config.enableEating)
-              _buildModuleCard(
-                context: context,
-                title: 'Registrar Comida',
-                subtitle: 'Tipo, horario, foto y alimentos',
-                icon: Icons.restaurant,
-                color: Colors.orange,
-                onTap: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (context) => EatingFormScreen(
-                        participantId: config.participantId,
-                      ),
-                    ),
-                  ).then((_) => _upload(afterForm: true));
-                },
-              ),
-          ],
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: context.tint(color),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(icon, size: 34, color: context.accent(color)),
+              const Spacer(),
+              Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              const SizedBox(height: 2),
+              Text(subtitle, style: context.hintStyle, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ],
+          ),
         ),
       ),
     );
   }
+}
 
-  /// Widget auxiliar para crear las tarjetas/botones de los 4 módulos
-  Widget _buildModuleCard({
-    required BuildContext context,
-    required String title,
-    required String subtitle,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
+/// Lo registrado hoy, para que el participante vea que se guardó.
+class _TodayCard extends StatelessWidget {
+  final Map<String, int> counts;
+  final String participantId;
+
+  const _TodayCard({required this.counts, required this.participantId});
+
+  static const _weekdays = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+
+  static String plural(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    int of(String key) => counts[key] ?? 0;
+    final parts = <(IconData, Color, String)>[
+      if (of('eating') > 0) (Icons.restaurant, EatingFormScreen.color, plural(of('eating'), 'comida', 'comidas')),
+      if (of('sleeping') > 0)
+        (Icons.bedtime, SleepingFormScreen.color, plural(of('sleeping'), 'registro de sueño', 'registros de sueño')),
+      if (of('generic') > 0)
+        (Icons.directions_run, GenericFormScreen.color, plural(of('generic'), 'actividad', 'actividades')),
+      if (of('non_wear') > 0)
+        (Icons.watch_off, NonWearFormScreen.color, plural(of('non_wear'), 'rato sin dispositivo', 'ratos sin dispositivo')),
+      if (of('ema') > 0)
+        (Icons.notifications_active, Colors.deepOrange, plural(of('ema'), 'aviso contestado', 'avisos contestados')),
+    ];
     return Card(
-      elevation: 3,
-      margin: const EdgeInsets.only(bottom: 16.0),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 28,
-                backgroundColor: color.withValues(alpha: 0.15),
-                child: Icon(icon, color: color, size: 32),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 13, color: Colors.grey.shade700),
-                    ),
-                  ],
+      key: const ValueKey('home_today'),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.today, color: context.accent(AppTheme.seed)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Hoy, ${_weekdays[now.weekday - 1]} ${now.day}/${now.month}',
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                  ),
                 ),
+                Text(participantId, style: context.hintStyle),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (parts.isEmpty)
+              const Text('Todavía no has registrado nada hoy.', style: TextStyle(fontSize: 15))
+            else
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  for (final (icon, color, text) in parts)
+                    Chip(
+                      avatar: Icon(icon, size: 18, color: context.accent(color)),
+                      label: Text(text),
+                      visualDensity: VisualDensity.compact,
+                      side: BorderSide.none,
+                      backgroundColor: context.tint(color),
+                    ),
+                ],
               ),
-              const Icon(Icons.arrow_forward_ios, size: 18, color: Colors.grey),
-            ],
-          ),
+          ],
         ),
       ),
     );
