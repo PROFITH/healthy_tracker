@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/database/database_helper.dart';
 import '../../../core/network/open_food_facts_service.dart';
+import '../../../core/storage/app_files.dart';
 import '../../ema/ema_prompt.dart';
 import '../../ema/ema_repository.dart';
 import '../../ema/time_range_field.dart';
@@ -373,6 +374,10 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
 
     setState(() => _isSaving = true);
 
+    // La foto se queda en la carpeta de la app: en la caché el sistema
+    // puede borrarla antes de que llegue a REDCap.
+    final photo = await AppFiles.keepMealPhoto(_imageFile!);
+
     final logData = {
       'participant_id': widget.participantId,
       // Ya no se replica una comida de referencia del Día 0.
@@ -381,7 +386,7 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
       'start_time': _start.toIso8601String(),
       'end_time': _end.toIso8601String(),
       'foods_json': jsonEncode([for (final i in _items) i.toJson()]),
-      'image_path': _imageFile!.path,
+      'image_path': photo.path,
       'notes': _notesController.text.trim(),
       'is_synced': 0,
     };

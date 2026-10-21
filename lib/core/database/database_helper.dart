@@ -198,7 +198,21 @@ class DatabaseHelper {
       'video_path': 'TEXT',
       'source': "TEXT NOT NULL DEFAULT 'manual'",
     });
+    // Cuándo salió el registro del móvil en un archivo (para pasarlo a REDCap
+    // desde el ordenador); ⟳ ya no lo envía, para no duplicarlo.
+    for (final table in exportableTables) {
+      await addColumns(table, {'exported_at': 'TEXT'});
+    }
   }
+
+  /// Tablas cuyos registros van a REDCap.
+  static const exportableTables = [
+    'non_wear_logs',
+    'generic_activity_logs',
+    'sleeping_logs',
+    'eating_logs',
+    'ema_prompts',
+  ];
 
   /// Búsqueda de alimentos en BEDCA
   Future<List<Map<String, dynamic>>> searchFoods(String query) async {

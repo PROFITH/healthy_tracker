@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Random prompts (EMA): stratified random schedule per participant from optional Day 0 REDCap fields, local notifications that open a one-tap question with optional effort rating, a home card for an open prompt, and synchronization as `entry_type = 5` in a separate REDCap request. See `docs/ema.md`.
+- Upload to Google Drive (home screen menu → **Envío a Google Drive**): for phones that cannot reach REDCap, what has not left the phone goes, with its photos, to the study's Drive folder through the Apps Script in `tools/drive_upload/Code.gs`, when the app opens, after each form or prompt and with ⟳; lab_protocol_timer sends the folder to REDCap. The study link (address and key) is pasted or read as a QR code. See `docs/drive_upload.md`.
+- **Exportar registros a un archivo** (home screen menu): everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Exported records get `exported_at` and ⟳ no longer sends them. Format in `docs/export_format.md`.
 
 ### Fixed
 - Notifications are now initialized at start-up, and Android registers the receivers that deliver scheduled notifications and restore them after a reboot.
@@ -20,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A sync that cannot read the last REDCap instance sends nothing; it used to start at instance 1 and could overwrite earlier records.
 - REDCap calls also trust HARICA's 2021 root certificates, used by European university servers since 2025 and missing from the store Flutter reads on many Android phones.
 - The default REDCap address is the one the UGR gives for its REDCap, `https://minerva.ugr.es/api/`, instead of `redcap.ugr.es`, which does not resolve outside the UGR network. Both only accept connections from the UGR network or its VPN.
+- Meal photos are copied into the app's own storage when the form is saved; they used to stay in the cache, which the system may empty before the photo reaches REDCap. Unsent photos still in the cache are copied at start-up.
 
 ## [1.0.0] - 2026-08-22
 

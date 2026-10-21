@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_config.dart';
+import 'core/database/database_helper.dart';
+import 'core/export/drive_upload.dart';
 import 'core/network/redcap_settings.dart';
 import 'core/services/notification_service.dart';
+import 'core/storage/app_files.dart';
 import 'features/ema/ema_config.dart';
 import 'features/ema/ema_router.dart';
 import 'features/ema/ema_service.dart';
@@ -31,6 +34,8 @@ void main() async {
 
   // Conexión con REDCap configurada en la app (opcional)
   await RedcapSettings.instance.load();
+  // Envío a Google Drive configurado en la app (opcional)
+  await DriveUploadSettings.instance.load();
   final String? savedConfigJson = prefs.getString('saved_study_config');
 
   AppStudyConfig? initialConfig;
@@ -64,6 +69,13 @@ void main() async {
   if (initialConfig != null) {
     unawaited(EmaService().ensureScheduled(initialConfig));
   }
+
+  // Fotos de comidas guardadas por versiones anteriores, que aún están en la
+  // caché del móvil.
+  unawaited(DatabaseHelper.instance.database.then(AppFiles.rescueMealPhotos).catchError((Object e) {
+    debugPrint('No se pudieron revisar las fotos de las comidas: $e');
+    return 0;
+  }));
 
   // Si la app se abrió desde un aviso, mostrarlo tras el primer frame.
   if (launchPayload != null && initialConfig != null) {

@@ -195,12 +195,18 @@ class EmaRepository {
   }
 
   /// Avisos cerrados (contestados o caducados) que faltan por enviar a REDCap.
-  /// Los de prueba no se envían.
-  Future<List<EmaPrompt>> pendingSync() async {
+  /// Los de prueba no se envían, y los exportados a un archivo los envía
+  /// lab_protocol_timer.
+  Future<List<EmaPrompt>> pendingSync() => forExport();
+
+  /// Avisos cerrados que no han llegado a REDCap desde el móvil: los que aún
+  /// no han salido en un archivo o, con [includeExported], también esos.
+  Future<List<EmaPrompt>> forExport({bool includeExported = false}) async {
     final db = await _db;
     final rows = await db.query(
       'ema_prompts',
-      where: "is_synced = 0 AND status != 'scheduled' AND kind != 'test'",
+      where: "is_synced = 0 AND status != 'scheduled' AND kind != 'test'"
+          "${includeExported ? '' : ' AND exported_at IS NULL'}",
       orderBy: 'scheduled_time',
     );
     return rows.map(EmaPrompt.fromRow).toList();

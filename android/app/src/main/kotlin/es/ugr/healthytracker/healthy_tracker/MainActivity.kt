@@ -4,6 +4,7 @@ import android.content.Intent
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private var channel: MethodChannel? = null
@@ -66,6 +67,30 @@ class MainActivity : FlutterActivity() {
                     }
                     else -> result.notImplemented()
                 }
+            }
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "healthy_tracker/files").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "saveToDownloads" -> {
+                    val path = call.argument<String>("path")
+                    val name = call.argument<String>("name")
+                    val mime = call.argument<String>("mime") ?: "application/octet-stream"
+                    if (path == null || name == null) {
+                        result.error("args", "Faltan path y name", null)
+                        return@setMethodCallHandler
+                    }
+                    val context = applicationContext
+                    // Copiar fotos de una semana puede tardar: fuera del hilo principal.
+                    Thread {
+                        try {
+                            val location = Downloads.save(context, File(path), name, mime)
+                            runOnUiThread { result.success(location) }
+                        } catch (e: Exception) {
+                            runOnUiThread { result.error("save", e.message ?: e.toString(), null) }
+                        }
+                    }.start()
+                }
+                else -> result.notImplemented()
             }
         }
     }

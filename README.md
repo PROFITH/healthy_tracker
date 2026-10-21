@@ -28,6 +28,11 @@ The app can connect to **REDCap (Research Electronic Data Capture)**, by default
 - **Tabular Data Payload:** Batches all pending SQLite records into repeated instrument instances (`healthy_tracker`) under the records event (Day 8 by default; none in a classic project).
 - **Multipart Media Uploads:** Uploads captured plate photos (`meal_photo`) and activity videos (`act_video`) with extended network timeouts and transaction safety (`is_synced` flag).
 
+### 5. When the phone cannot reach REDCap
+- **Upload to Google Drive (optional):** The phone sends what has not left it yet, with its photos, to the study's Google Drive folder through a small Apps Script that can only save files there; lab_protocol_timer sends the folder to REDCap from a computer with the VPN, skipping what REDCap already has. See [docs/drive_upload.md](docs/drive_upload.md).
+- **Export to a file:** Home screen menu → **Exportar registros a un archivo** saves everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Format: [docs/export_format.md](docs/export_format.md).
+- **Photos kept by the app:** Meal photos are copied into the app's own storage when the form is saved (`fotos_comidas`), because the system may empty the cache where the camera leaves them before they reach REDCap. Photos of earlier versions still in the cache are copied at start-up.
+
 ---
 
 ## Prerequisites & Setup
@@ -73,7 +78,7 @@ REDCap is optional. Without a connection the app works offline and keeps every r
 
 The connection is set inside the app, on the first screen (**Conectar**) or later from the home screen menu → **Conexión con REDCap**:
 
-- **API URL**: `https://minerva.ugr.es/api/` by default, the address the UGR gives for its REDCap. It must be `https://`; `https://` and `api/` are added when missing. The UGR's REDCap only accepts connections from the UGR network or its VPN (`redcap.ugr.es` does not even resolve outside it), so a phone can only send from the UGR's Wi-Fi; elsewhere the records stay on the phone, and the error says why.
+- **API URL**: `https://minerva.ugr.es/api/` by default, the address the UGR gives for its REDCap. It must be `https://`; `https://` and `api/` are added when missing. The UGR's REDCap only accepts connections from the UGR network or its VPN (`redcap.ugr.es` does not even resolve outside it), so a phone can only send from the UGR's Wi-Fi; elsewhere the records stay on the phone, and the error says why. For participants at home, use the [upload to Google Drive](docs/drive_upload.md) or the export to a file.
 - **Token**: the project's API token (32 hexadecimal characters), pasted or typed. It is stored only on the phone (SharedPreferences, private to the app; Android backup is off), always shown masked (`••••` and the last 4 characters) and never written in the code. **Quitar token** removes it.
 - **Probar conexión** reads the project title and, in a longitudinal project, its events, to choose from a list the event with the participant's configuration (Day 0 by default) and the event where the records are saved (Day 8 by default). A classic project (no events) leaves both empty.
 - When a call fails, **Probar conexión**, the first screen and the sync button say why in plain Spanish (server not found from this network, no answer, certificate not recognised, request blocked before reaching REDCap, token rejected...) with the technical detail underneath. A sync that cannot read the last instance in REDCap sends nothing, so it never overwrites earlier instances; the records wait on the phone.

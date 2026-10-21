@@ -1,7 +1,10 @@
 // lib/features/ema/ema_router.dart
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../core/export/drive_upload.dart';
 import '../forms/eating/eating_form_screen.dart';
 import '../forms/sleeping/sleeping_form_screen.dart';
 import 'ema_config.dart';
@@ -35,6 +38,8 @@ Future<void> openEmaPrompt(
     await (repository ?? EmaRepository()).markOpened(promptId, DateTime.now());
   }
   await navigator.push(MaterialPageRoute(builder: (_) => screen));
+  // Lo respondido sale cuanto antes hacia Google Drive, si está configurado.
+  unawaited(DriveUpload.maybeUpload(prompt.participantId, minInterval: const Duration(seconds: 30)));
 }
 
 /// Periodo previo configurado para el participante (30 min si no consta).

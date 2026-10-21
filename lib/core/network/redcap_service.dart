@@ -79,12 +79,16 @@ class RedCapService {
     }
   }
 
+  /// Registros que ⟳ envía: sin enviar y sin exportar a un archivo (los
+  /// exportados los envía lab_protocol_timer desde el ordenador).
+  static const pendingWhere = 'is_synced = 0 AND exported_at IS NULL';
+
   /// Registros guardados en el móvil que aún no se han enviado, con las
   /// mismas claves que [syncAllData].
   static Future<Map<String, int>> pendingCounts({EmaRepository? repository}) async {
     final db = await DatabaseHelper.instance.database;
     Future<int> count(String table) async =>
-        Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $table WHERE is_synced = 0')) ?? 0;
+        Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM $table WHERE $pendingWhere')) ?? 0;
     return {
       'non_wear': await count('non_wear_logs'),
       'generic': await count('generic_activity_logs'),
@@ -228,23 +232,11 @@ class RedCapService {
 
     final db = await DatabaseHelper.instance.database;
 
-    // Buscamos todos los registros pendientes de sincronizar (is_synced = 0)
-    final nonWearLogs = await db.query(
-      'non_wear_logs',
-      where: 'is_synced = 0',
-    );
-    final activityLogs = await db.query(
-      'generic_activity_logs',
-      where: 'is_synced = 0',
-    );
-    final sleepingLogs = await db.query(
-      'sleeping_logs',
-      where: 'is_synced = 0',
-    );
-    final eatingLogs = await db.query(
-      'eating_logs',
-      where: 'is_synced = 0',
-    );
+    // Registros pendientes de sincronizar (los exportados a un archivo no)
+    final nonWearLogs = await db.query('non_wear_logs', where: pendingWhere);
+    final activityLogs = await db.query('generic_activity_logs', where: pendingWhere);
+    final sleepingLogs = await db.query('sleeping_logs', where: pendingWhere);
+    final eatingLogs = await db.query('eating_logs', where: pendingWhere);
 
     debugPrint('=== INICIO SINCRONIZACIÓN REDCap ===');
     debugPrint('Participante destino: $participantId');
@@ -267,117 +259,22 @@ class RedCapService {
     final Map<int, int> eatingIdToInstanceMap = {};
     final Map<int, int> genericIdToInstanceMap = {};
 
-    // 1. Mapeo Non-Wear
     for (var log in nonWearLogs) {
-      final rawIntensity = log['intensity_likert'];
-      final int intensityVal = rawIntensity is int
-          ? rawIntensity
-          : (int.tryParse(rawIntensity?.toString() ?? '0') ?? 0);
-
-      payload.add({
-        "record_id": participantId,
-        ..._eventField(),
-        "redcap_repeat_instrument": "healthy_tracker",
-        "redcap_repeat_instance": currentInstance++,
-        "entry_type": "1",
-        "non_wear_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
-        "non_wear_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
-        "non_wear_devices": log['devices']?.toString() ?? '',
-        "non_wear_act_type": _mapNonWearActivityType(log['activity_type']?.toString() ?? ''),
-        "non_wear_act_notes": log['other_activity_desc']?.toString() ?? '',
-        "non_wear_intensity": intensityVal.toString(),
-        "non_wear_reason": _mapNonWearReason(log['removal_reason']?.toString() ?? ''),
-        "non_wear_notes": log['notes']?.toString() ?? '',
-        "healthy_tracker_complete": "2",
-      });
+      payload.add({...logRecord('non_wear_logs', participantId, log), 'redcap_repeat_instance': currentInstance++});
     }
-
-    // 2. Mapeo Generic Activity
     for (var log in activityLogs) {
-      final String fullCode = log['activity_code']?.toString() ?? '';
-      final rawIntensity = log['intensity_likert'];
-      final int intensityVal = rawIntensity is int
-          ? rawIntensity
-          : (int.tryParse(rawIntensity?.toString() ?? '0') ?? 0);
-
-      final int thisGenericInstance = currentInstance++;
-      final int localId = log['id'] as int;
-      genericIdToInstanceMap[localId] = thisGenericInstance;
-
+      genericIdToInstanceMap[log['id'] as int] = currentInstance;
       payload.add({
-        "record_id": participantId,
-        ..._eventField(),
-        "redcap_repeat_instrument": "healthy_tracker",
-        "redcap_repeat_instance": thisGenericInstance,
-        "entry_type": "2",
-        "act_assigned_slot": _mapActivitySlot(fullCode),
-        "act_code": fullCode,
-        "act_description": log['activity_description']?.toString() ?? '',
-        "act_mets": log['mets']?.toString() ?? '',
-        "act_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
-        "act_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
-        "act_rpe": intensityVal.toString(),
-        "act_notes": log['notes']?.toString() ?? '',
-        // 1 = registro desde la pantalla principal, 2 = aviso de ejercicio de la noche
-        "act_source": log['source']?.toString() == 'ema_exercise' ? "2" : "1",
-        "healthy_tracker_complete": "2",
+        ...logRecord('generic_activity_logs', participantId, log),
+        'redcap_repeat_instance': currentInstance++,
       });
     }
-
-    // 3. Mapeo Sleeping
     for (var log in sleepingLogs) {
-      payload.add({
-        "record_id": participantId,
-        ..._eventField(),
-        "redcap_repeat_instrument": "healthy_tracker",
-        "redcap_repeat_instance": currentInstance++,
-        "entry_type": "3",
-        "sleep_type": log['sleep_type']?.toString().contains('Siesta') == true ? "2" : "1",
-        "sleep_onset": _formatDateTimeForRedCap(log['start_time']?.toString()),
-        "sleep_wake": _formatDateTimeForRedCap(log['end_time']?.toString()),
-        "sleep_quality": (log['quality_rating'] ?? "3").toString(),
-        "sleep_interruptions": (log['awakenings'] ?? 0).toString(),
-        "healthy_tracker_complete": "2",
-      });
+      payload.add({...logRecord('sleeping_logs', participantId, log), 'redcap_repeat_instance': currentInstance++});
     }
-
-    // 4. Mapeo Eating
     for (var log in eatingLogs) {
-      double totalKcal = 0.0;
-      bool usedScale = true;
-
-      try {
-        final List<dynamic> foods = jsonDecode(log['foods_json']?.toString() ?? '[]');
-        for (var f in foods) {
-          totalKcal += (f['energy_kcal'] as num?)?.toDouble() ?? 0.0;
-          if (f['is_weighed_scale'] == false) {
-            usedScale = false;
-          }
-        }
-      } catch (_) {}
-
-      final int thisEatingInstance = currentInstance++;
-      final int localId = log['id'] as int;
-      eatingIdToInstanceMap[localId] = thisEatingInstance;
-
-      payload.add({
-        "record_id": participantId,
-        ..._eventField(),
-        "redcap_repeat_instrument": "healthy_tracker",
-        "redcap_repeat_instance": thisEatingInstance,
-        "entry_type": "4",
-        "meal_replicated": log['replicated_meal']?.toString() ?? '',
-        "meal_type": _mapMealType(
-          (log['meal_type'] ?? log['replicated_meal'])?.toString() ?? '',
-        ),
-        "meal_time": _formatDateTimeForRedCap(log['start_time']?.toString()),
-        "meal_time_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
-        "meal_scale_used": usedScale ? "1" : "2",
-        "meal_total_kcal": totalKcal.roundToDouble().toString(),
-        "meal_description": log['notes']?.toString() ?? '',
-        "meal_json_data": log['foods_json']?.toString() ?? '',
-        "healthy_tracker_complete": "2",
-      });
+      eatingIdToInstanceMap[log['id'] as int] = currentInstance;
+      payload.add({...logRecord('eating_logs', participantId, log), 'redcap_repeat_instance': currentInstance++});
     }
 
     if (payload.isNotEmpty) {
@@ -526,15 +423,17 @@ class RedCapService {
     return 0;
   }
 
-  /// Fila de REDCap de un aviso (sueño, comida, ejercicio o aleatorio).
-  static Map<String, dynamic> buildEmaRecord(String participantId, EmaPrompt prompt, int instance) {
+  /// Fila de REDCap de un aviso (sueño, comida, ejercicio o aleatorio). Sin
+  /// [instance], la fila va sin `redcap_repeat_instance` (un archivo
+  /// exportado: la numera lab_protocol_timer al enviarla).
+  static Map<String, dynamic> buildEmaRecord(String participantId, EmaPrompt prompt, [int? instance]) {
     final answered = prompt.status == EmaStatus.answered;
     final random = answered && prompt.kind == EmaKind.random;
     return {
       "record_id": participantId,
       ..._eventField(),
       "redcap_repeat_instrument": "healthy_tracker",
-      "redcap_repeat_instance": instance,
+      "redcap_repeat_instance": ?instance,
       "entry_type": "5",
       "ema_type": prompt.kind.redcapCode,
       "ema_scheduled": _formatDateTimeForRedCap(prompt.scheduledTime.toIso8601String()),
@@ -552,6 +451,113 @@ class RedCapService {
           : '',
       "healthy_tracker_complete": "2",
     };
+  }
+
+  /// Campos que identifican cada tipo de fila (`entry_type`) del formulario
+  /// healthy_tracker: dos filas con los mismos valores son el mismo registro.
+  /// lab_protocol_timer los usa para no enviar dos veces lo que ya está.
+  static const matchFields = {
+    '1': ['non_wear_start', 'non_wear_end'],
+    '2': ['act_start', 'act_end', 'act_code'],
+    '3': ['sleep_onset', 'sleep_wake'],
+    '4': ['meal_time', 'meal_time_end'],
+    '5': ['ema_type', 'ema_scheduled'],
+  };
+
+  /// Fila de REDCap (sin instancia) de un registro de [table].
+  static Map<String, dynamic> logRecord(String table, String participantId, Map<String, Object?> log) {
+    int likert(Object? raw) => raw is int ? raw : (int.tryParse(raw?.toString() ?? '0') ?? 0);
+    final base = {
+      "record_id": participantId,
+      ..._eventField(),
+      "redcap_repeat_instrument": "healthy_tracker",
+    };
+    switch (table) {
+      case 'non_wear_logs':
+        return {
+          ...base,
+          "entry_type": "1",
+          "non_wear_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
+          "non_wear_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+          "non_wear_devices": log['devices']?.toString() ?? '',
+          "non_wear_act_type": _mapNonWearActivityType(log['activity_type']?.toString() ?? ''),
+          "non_wear_act_notes": log['other_activity_desc']?.toString() ?? '',
+          "non_wear_intensity": likert(log['intensity_likert']).toString(),
+          "non_wear_reason": _mapNonWearReason(log['removal_reason']?.toString() ?? ''),
+          "non_wear_notes": log['notes']?.toString() ?? '',
+          "healthy_tracker_complete": "2",
+        };
+      case 'generic_activity_logs':
+        final String fullCode = log['activity_code']?.toString() ?? '';
+        return {
+          ...base,
+          "entry_type": "2",
+          "act_assigned_slot": _mapActivitySlot(fullCode),
+          "act_code": fullCode,
+          "act_description": log['activity_description']?.toString() ?? '',
+          "act_mets": log['mets']?.toString() ?? '',
+          "act_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
+          "act_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+          "act_rpe": likert(log['intensity_likert']).toString(),
+          "act_notes": log['notes']?.toString() ?? '',
+          // 1 = registro desde la pantalla principal, 2 = aviso de ejercicio de la noche
+          "act_source": log['source']?.toString() == 'ema_exercise' ? "2" : "1",
+          "healthy_tracker_complete": "2",
+        };
+      case 'sleeping_logs':
+        return {
+          ...base,
+          "entry_type": "3",
+          "sleep_type": log['sleep_type']?.toString().contains('Siesta') == true ? "2" : "1",
+          "sleep_onset": _formatDateTimeForRedCap(log['start_time']?.toString()),
+          "sleep_wake": _formatDateTimeForRedCap(log['end_time']?.toString()),
+          "sleep_quality": (log['quality_rating'] ?? "3").toString(),
+          "sleep_interruptions": (log['awakenings'] ?? 0).toString(),
+          "healthy_tracker_complete": "2",
+        };
+      case 'eating_logs':
+        double totalKcal = 0.0;
+        bool usedScale = true;
+        try {
+          final List<dynamic> foods = jsonDecode(log['foods_json']?.toString() ?? '[]');
+          for (var f in foods) {
+            totalKcal += (f['energy_kcal'] as num?)?.toDouble() ?? 0.0;
+            if (f['is_weighed_scale'] == false) {
+              usedScale = false;
+            }
+          }
+        } catch (_) {}
+        return {
+          ...base,
+          "entry_type": "4",
+          "meal_replicated": log['replicated_meal']?.toString() ?? '',
+          "meal_type": _mapMealType(
+            (log['meal_type'] ?? log['replicated_meal'])?.toString() ?? '',
+          ),
+          "meal_time": _formatDateTimeForRedCap(log['start_time']?.toString()),
+          "meal_time_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+          "meal_scale_used": usedScale ? "1" : "2",
+          "meal_total_kcal": totalKcal.roundToDouble().toString(),
+          "meal_description": log['notes']?.toString() ?? '',
+          "meal_json_data": log['foods_json']?.toString() ?? '',
+          "healthy_tracker_complete": "2",
+        };
+    }
+    throw ArgumentError.value(table, 'table');
+  }
+
+  /// Campo de archivo de REDCap y ruta en el móvil del archivo de un
+  /// registro de [table] (el vídeo de una actividad, la foto de una comida),
+  /// o null si no tiene.
+  static ({String field, String path})? logFile(String table, Map<String, Object?> log) {
+    final (field, column) = switch (table) {
+      'generic_activity_logs' => ('act_video', 'video_path'),
+      'eating_logs' => ('meal_photo', 'image_path'),
+      _ => (null, null),
+    };
+    final path = column == null ? null : log[column]?.toString().trim();
+    if (field == null || path == null || path.isEmpty) return null;
+    return (field: field, path: path);
   }
 
   /// Subida de videos a REDCap (campo act_video)
