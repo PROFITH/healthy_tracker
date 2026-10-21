@@ -31,7 +31,10 @@ class RedcapSettings {
 
   static const String _buildUrl = String.fromEnvironment(
     'REDCAP_URL',
-    defaultValue: 'https://redcap.ugr.es/api/',
+    // El REDCap público de la UGR. redcap.ugr.es solo existe dentro de la
+    // red de la UGR (o con su VPN), y los móviles de los participantes no la
+    // tienen.
+    defaultValue: 'https://minerva.ugr.es/api/',
   );
   static const String _buildToken = String.fromEnvironment('REDCAP_TOKEN', defaultValue: '');
 
@@ -82,7 +85,7 @@ class RedcapSettings {
     return '••••${token.substring(token.length - 4)}';
   }
 
-  /// «RUN4HEALTH · token ••••1234» o «redcap.ugr.es · token ••••1234».
+  /// «RUN4HEALTH · token ••••1234» o «minerva.ugr.es · token ••••1234».
   String get summary {
     final where = projectTitle.isNotEmpty ? projectTitle : (Uri.tryParse(url)?.host ?? url);
     return '$where · token $maskedToken';
@@ -161,7 +164,7 @@ class RedcapSettings {
   }
 
   /// Añade https:// si falta y termina en /api/, que es donde REDCap
-  /// atiende la API (https://redcap.ugr.es → https://redcap.ugr.es/api/).
+  /// atiende la API (https://minerva.ugr.es → https://minerva.ugr.es/api/).
   static String normalizeUrl(String raw) {
     var text = raw.trim();
     if (text.isEmpty) return text;

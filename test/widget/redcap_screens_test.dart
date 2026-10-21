@@ -131,7 +131,7 @@ void main() {
 
       final settings = RedcapSettings.instance;
       expect(settings.token, token);
-      expect(settings.url, 'https://redcap.ugr.es/api/');
+      expect(settings.url, 'https://minerva.ugr.es/api/');
       expect(settings.configEvent, 'da_0__visita_inici_arm_1');
       expect(settings.recordsEvent, 'da_15_seguimiento_arm_1');
       expect(settings.projectTitle, 'RUN4HEALTH');
@@ -197,6 +197,8 @@ void main() {
           ));
       await open(tester, RedcapSettingsScreen(client: client));
 
+      // La dirección de dentro de la UGR, desde fuera de su red.
+      await tester.enterText(find.byKey(const ValueKey('redcap_url')), 'redcap.ugr.es');
       await tester.enterText(find.byKey(const ValueKey('redcap_token')), token);
       await tester.tap(find.byKey(const ValueKey('redcap_check')));
       await pumpUntil(tester, find.byKey(const ValueKey('redcap_check_error')));
@@ -261,7 +263,7 @@ void main() {
 
     testWidgets('con REDCap, si no hay conexión, dice por qué', (tester) async {
       SharedPreferences.setMockInitialValues({'ema_settings': jsonEncode({'enabled': false})});
-      RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+      RedcapSettings.instance = RedcapSettings(fallbackUrl: 'https://redcap.ugr.es/api/', fallbackToken: token);
       RedCapService.client = MockClient((_) async => throw const SocketException("Failed host lookup: 'redcap.ugr.es'"));
       await tester.binding.setSurfaceSize(const Size(800, 2400));
       await tester.pumpWidget(const MaterialApp(home: OnboardingScreen()));
@@ -281,7 +283,7 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(800, 2400));
       await tester.pumpWidget(const MaterialApp(home: OnboardingScreen()));
 
-      expect(find.text('REDCap: redcap.ugr.es · token ••••CDEF'), findsOneWidget);
+      expect(find.text('REDCap: minerva.ugr.es · token ••••CDEF'), findsOneWidget);
       expect(find.text('Iniciar estudio sin REDCap'), findsNothing);
 
       await tester.enterText(find.byKey(const ValueKey('onboarding_id')), '99');
@@ -355,7 +357,7 @@ void main() {
 
     testWidgets('sincronizar sin llegar a REDCap dice por qué y que los registros siguen en el móvil', (tester) async {
       SharedPreferences.setMockInitialValues({});
-      RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+      RedcapSettings.instance = RedcapSettings(fallbackUrl: 'https://redcap.ugr.es/api/', fallbackToken: token);
       RedCapService.client = MockClient((_) async => throw const SocketException("Failed host lookup: 'redcap.ugr.es'"));
       await tester.runAsync(() async {
         final db = await DatabaseHelper.instance.database;

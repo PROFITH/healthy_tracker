@@ -176,7 +176,8 @@ void main() {
   });
 
   test('sin conexión no envía nada, guarda el motivo y los registros se quedan en el móvil', () async {
-    RedcapSettings.instance = RedcapSettings(fallbackToken: token);
+    // La dirección de dentro de la UGR, desde fuera de su red.
+    RedcapSettings.instance = RedcapSettings(fallbackUrl: 'https://redcap.ugr.es/api/', fallbackToken: token);
     RedCapService.client = MockClient((_) async => throw const SocketException("Failed host lookup: 'redcap.ugr.es'"));
     await insertSleep();
 

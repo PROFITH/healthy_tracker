@@ -36,7 +36,7 @@ void main() {
     test('sin token en la compilación ni en la app, no hay REDCap', () async {
       final settings = RedcapSettings(fallbackToken: '');
       await settings.load();
-      expect(settings.url, 'https://redcap.ugr.es/api/');
+      expect(settings.url, 'https://minerva.ugr.es/api/');
       expect(settings.hasToken, isFalse);
       expect(settings.maskedToken, '');
     });
