@@ -69,13 +69,18 @@ void main() {
     });
   }
 
-  /// REDCap simulado: sin instancias previas y acepta todo lo que se envía.
+  /// Respuesta de REDCap simulado: sin instancias previas y acepta todo lo
+  /// que se envía.
+  http.Response accept(http.Request request) {
+    if (_isMultipart(request)) return http.Response('', 200);
+    final data = request.bodyFields['data'];
+    if (data != null) return http.Response(jsonEncode({'count': (jsonDecode(data) as List).length}), 200);
+    return http.Response('[]', 200);
+  }
+
   MockClient fakeRedcap(List<http.Request> requests) => MockClient((request) async {
         requests.add(request);
-        if (_isMultipart(request)) return http.Response('', 200);
-        final data = request.bodyFields['data'];
-        if (data != null) return http.Response(jsonEncode({'count': (jsonDecode(data) as List).length}), 200);
-        return http.Response('[]', 200);
+        return accept(request);
       });
 
   test('sin token no llama a la red y los registros se quedan en el móvil', () async {
@@ -127,6 +132,25 @@ void main() {
     requests.clear();
     expect(await RedCapService.fetchParticipantConfig('P1'), isNull); // REDCap simulado: registro vacío
     expect(requests.single.bodyFields.containsKey('events[0]'), isFalse);
+  });
+
+  test('un registro guardado mientras se envía espera a la siguiente sincronización', () async {
+    final settings = RedcapSettings(fallbackToken: '');
+    await settings.save(url: 'https://redcap.ejemplo.es/api/', token: token, configEvent: '', recordsEvent: '');
+    RedcapSettings.instance = settings;
+    await insertSleep();
+    RedCapService.client = MockClient((request) async {
+      // El participante guarda otro sueño mientras REDCap contesta.
+      if (request.bodyFields['data'] != null) await insertSleep();
+      return accept(request);
+    });
+
+    expect((await RedCapService.syncAllData('P1'))['sleeping'], 1);
+    expect((await RedCapService.pendingCounts())['sleeping'], 1, reason: 'el segundo no se envió');
+
+    RedCapService.client = fakeRedcap([]);
+    expect((await RedCapService.syncAllData('P1'))['sleeping'], 1);
+    expect((await RedCapService.pendingCounts())['sleeping'], 0);
   });
 
   test('proyecto longitudinal: cada fila y cada archivo llevan su evento', () async {

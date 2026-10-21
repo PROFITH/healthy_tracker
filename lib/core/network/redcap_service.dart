@@ -45,6 +45,23 @@ class RedCapService {
   static Map<String, String> _eventField() =>
       _settings.recordsEvent.isEmpty ? const {} : {'redcap_event_name': _settings.recordsEvent};
 
+  /// Marca como enviados solo los registros que iban en el envío. Uno que se
+  /// guardó mientras tanto (por ejemplo, durante la subida de un vídeo)
+  /// sigue con `is_synced = 0` y va en la siguiente sincronización.
+  static Future<void> _markSynced(Database db, String table, List<Map<String, Object?>> logs) async {
+    final ids = [for (final log in logs) log['id'] as int];
+    // Por tandas: SQLite limita el número de parámetros de una consulta.
+    for (var start = 0; start < ids.length; start += 500) {
+      final chunk = ids.sublist(start, start + 500 > ids.length ? ids.length : start + 500);
+      await db.update(
+        table,
+        {'is_synced': 1},
+        where: 'id IN (${List.filled(chunk.length, '?').join(', ')})',
+        whereArgs: chunk,
+      );
+    }
+  }
+
   /// Registros guardados en el móvil que aún no se han enviado, con las
   /// mismas claves que [syncAllData].
   static Future<Map<String, int>> pendingCounts({EmaRepository? repository}) async {
@@ -359,7 +376,7 @@ class RedCapService {
           if (resData['count'] != null && (resData['count'] as num) > 0) {
             // 1. Confirmar Non-Wear
             if (nonWearLogs.isNotEmpty) {
-              await db.update('non_wear_logs', {'is_synced': 1});
+              await _markSynced(db, 'non_wear_logs', nonWearLogs);
               syncedNonWear = nonWearLogs.length;
             }
 
@@ -386,13 +403,13 @@ class RedCapService {
                   }
                 }
               }
-              await db.update('generic_activity_logs', {'is_synced': 1});
+              await _markSynced(db, 'generic_activity_logs', activityLogs);
               syncedGeneric = activityLogs.length;
             }
 
             // 3. Confirmar Sleeping
             if (sleepingLogs.isNotEmpty) {
-              await db.update('sleeping_logs', {'is_synced': 1});
+              await _markSynced(db, 'sleeping_logs', sleepingLogs);
               syncedSleeping = sleepingLogs.length;
             }
 
@@ -414,7 +431,7 @@ class RedCapService {
                   }
                 }
               }
-              await db.update('eating_logs', {'is_synced': 1});
+              await _markSynced(db, 'eating_logs', eatingLogs);
               syncedEating = eatingLogs.length;
             }
           }
