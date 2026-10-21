@@ -31,9 +31,9 @@ class RedcapSettings {
 
   static const String _buildUrl = String.fromEnvironment(
     'REDCAP_URL',
-    // El REDCap público de la UGR. redcap.ugr.es solo existe dentro de la
-    // red de la UGR (o con su VPN), y los móviles de los participantes no la
-    // tienen.
+    // La dirección que da la UGR para su REDCap. Solo acepta conexiones desde
+    // la red de la UGR o con su VPN (redcap.ugr.es ni siquiera existe fuera),
+    // así que desde casa el móvil no puede enviar.
     defaultValue: 'https://minerva.ugr.es/api/',
   );
   static const String _buildToken = String.fromEnvironment('REDCAP_TOKEN', defaultValue: '');
@@ -295,7 +295,7 @@ class RedcapSettings {
       return RedcapCheckError(
         'No se encuentra el servidor $host. Comprueba que el móvil tiene internet y que la dirección está bien '
         'escrita. Si en el ordenador sí funciona, puede que esa dirección solo exista dentro de la red del centro '
-        '(o con VPN): usa la dirección pública de REDCap.',
+        '(o con VPN).',
         detail: detail,
       );
     }

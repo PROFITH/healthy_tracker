@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - REDCap connection failures say why in plain Spanish (server not found from this network, no answer, certificate not recognised, request blocked before reaching REDCap, token rejected) with the technical detail, in **Probar conexión**, on the first screen and after the sync button, which no longer reports «Sincronización completada» when nothing could be sent.
 - A sync that cannot read the last REDCap instance sends nothing; it used to start at instance 1 and could overwrite earlier records.
 - REDCap calls also trust HARICA's 2021 root certificates, used by European university servers since 2025 and missing from the store Flutter reads on many Android phones.
-- The default REDCap address is the UGR's public one, `https://minerva.ugr.es/api/`. `redcap.ugr.es` only exists inside the UGR network, so phones off campus could not reach it.
+- The default REDCap address is the one the UGR gives for its REDCap, `https://minerva.ugr.es/api/`, instead of `redcap.ugr.es`, which does not resolve outside the UGR network. Both only accept connections from the UGR network or its VPN.
 
 ## [1.0.0] - 2026-08-22
 

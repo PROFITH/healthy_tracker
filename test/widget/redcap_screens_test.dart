@@ -203,7 +203,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('redcap_check')));
       await pumpUntil(tester, find.byKey(const ValueKey('redcap_check_error')));
       expect(find.textContaining('No se encuentra el servidor redcap.ugr.es'), findsOneWidget);
-      expect(find.textContaining('la dirección pública de REDCap'), findsOneWidget);
+      expect(find.textContaining('solo exista dentro de la red del centro'), findsOneWidget);
       expect(
         tester.widget<SelectableText>(find.byKey(const ValueKey('redcap_error_detail'))).data,
         "Detalle técnico: Failed host lookup: 'redcap.ugr.es' (No address associated with hostname, errno 7)",
