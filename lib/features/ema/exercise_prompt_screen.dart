@@ -22,10 +22,23 @@ class _Session {
   bool get complete => activity != null && end.isAfter(start);
 }
 
+/// Una actividad que el participante ya registró ese día.
+class _Logged {
+  final String description;
+  final DateTime start;
+  final DateTime end;
+
+  const _Logged(this.description, this.start, this.end);
+}
+
 /// Aviso de la noche: ¿has hecho ejercicio físico hoy? Si contesta que sí,
 /// registra cada sesión (actividad del compendio, inicio y fin, intensidad
 /// percibida y notas). Las sesiones se guardan como registros de actividad
 /// (`generic_activity_logs`, origen `ema_exercise`).
+///
+/// Lo que ya registró ese día en «Registrar Actividad» sale arriba, para que
+/// no lo apunte dos veces: con «Sí» no se abre ninguna sesión vacía y puede
+/// guardar sin añadir nada.
 class ExercisePromptScreen extends StatefulWidget {
   final int promptId;
   final EmaRepository? repository;
@@ -45,6 +58,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
   bool _saving = false;
   bool? _done;
   final List<_Session> _sessions = [];
+  List<_Logged> _logged = const [];
 
   @override
   void initState() {
@@ -66,11 +80,31 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
     if (prompt != null && prompt.isOpenAt(now)) {
       await _repository.markOpened(widget.promptId, now);
     }
+    final logged = prompt == null ? const <_Logged>[] : await _loggedOn(prompt);
     if (!mounted) return;
     setState(() {
       _prompt = prompt;
+      _logged = logged;
       _loading = false;
     });
+  }
+
+  /// Actividades registradas el día del aviso.
+  Future<List<_Logged>> _loggedOn(EmaPrompt prompt) async {
+    try {
+      final rows = await DatabaseHelper.instance.activityLogsOn(prompt.participantId, prompt.scheduledTime);
+      return [
+        for (final row in rows)
+          _Logged(
+            row['activity_description']?.toString() ?? '',
+            DateTime.parse(row['start_time'].toString()),
+            DateTime.parse(row['end_time'].toString()),
+          ),
+      ];
+    } catch (e) {
+      debugPrint('No se pudieron leer las actividades del día: $e');
+      return const [];
+    }
   }
 
   void _addSession() {
@@ -90,7 +124,8 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
   }
 
   bool get _complete =>
-      _done == false || (_done == true && _sessions.isNotEmpty && _sessions.every((s) => s.complete));
+      _done == false ||
+      (_done == true && (_sessions.isNotEmpty || _logged.isNotEmpty) && _sessions.every((s) => s.complete));
 
   Future<void> _save() async {
     if (!_complete) return;
@@ -166,6 +201,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
+        if (_logged.isNotEmpty) _loggedCard(),
         const Text(
           '¿Has hecho ejercicio físico hoy?',
           style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
@@ -180,7 +216,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
                 selected: _done == true,
                 onSelected: (_) {
                   setState(() => _done = true);
-                  if (_sessions.isEmpty) _addSession();
+                  if (_sessions.isEmpty && _logged.isEmpty) _addSession();
                 },
               ),
             ),
@@ -201,7 +237,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
             key: const ValueKey('exercise_add'),
             onPressed: _addSession,
             icon: const Icon(Icons.add),
-            label: const Text('Añadir otra sesión'),
+            label: Text(_sessions.isEmpty ? 'Añadir una sesión' : 'Añadir otra sesión'),
           ),
         ],
         const SizedBox(height: 24),
@@ -218,6 +254,33 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
     );
   }
 
+  Widget _loggedCard() => Card(
+        key: const ValueKey('exercise_logged'),
+        color: Colors.green.shade50,
+        margin: const EdgeInsets.only(bottom: 20),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Ya has registrado hoy', style: TextStyle(fontWeight: FontWeight.bold)),
+              for (final a in _logged)
+                ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.check_circle, color: Colors.green),
+                  title: Text(a.description),
+                  subtitle: Text('${TimeRangeField.clock(a.start)}-${TimeRangeField.clock(a.end)}'),
+                ),
+              Text(
+                'No hace falta volver a apuntarlo. Si marcas «Sí», añade solo el ejercicio que no esté aquí.',
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 13),
+              ),
+            ],
+          ),
+        ),
+      );
+
   Widget _sessionCard(int index) {
     final s = _sessions[index];
     return Card(
@@ -231,7 +294,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
               children: [
                 Text('Sesión ${index + 1}', style: const TextStyle(fontWeight: FontWeight.bold)),
                 const Spacer(),
-                if (_sessions.length > 1)
+                if (_sessions.length > 1 || _logged.isNotEmpty)
                   IconButton(
                     tooltip: 'Quitar sesión',
                     icon: const Icon(Icons.delete_outline, color: Colors.red),

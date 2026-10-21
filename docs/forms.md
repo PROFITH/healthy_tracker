@@ -45,7 +45,7 @@ After the first screen (with or without REDCap) the participant sees **Cómo usa
 | Registrar Actividad | Activity on | The form with a Compendium activity, times and effort |
 | Registrar Sueño / Descanso | Sleep on | The form with times proposed from the phone, quality and awakenings |
 | Registrar Comida | Meal on | The form with the photo, meal type and times, two foods in household measures and a note |
-| El aviso de ejercicio | Exercise prompt | The prompt answered «Sí» with one session |
+| El aviso de ejercicio | Exercise prompt | The prompt answered «Sí» with one session; with Activity on, above it the jogging from the Activity page as already registered that day |
 | «¿Qué estabas haciendo?» | Random prompts or the last prompt | The prompt with an activity, the recall period and a context |
 | ¡Ya está! | Always | Tips, and how to open the tutorial again |
 

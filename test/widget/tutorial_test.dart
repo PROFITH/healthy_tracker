@@ -198,7 +198,16 @@ void main() {
 
     // Aviso de ejercicio de la noche
     await next(tester);
-    expectTexts(['El aviso de ejercicio', 'Ejercicio de hoy', '¿Has hecho ejercicio físico hoy?', 'Sesión 1', 'Añadir otra sesión']);
+    expectTexts([
+      'El aviso de ejercicio',
+      'Ejercicio de hoy',
+      'Ya has registrado hoy',
+      'Trotar, en general, ritmo propio',
+      '07:30-08:15',
+      '¿Has hecho ejercicio físico hoy?',
+      'Sesión 1',
+      'Añadir otra sesión',
+    ]);
     expect(find.textContaining('Llega cada día a las 20:00'), findsOneWidget);
 
     // «¿Qué estabas haciendo?»: los minutos previos de los ajustes
@@ -240,6 +249,9 @@ void main() {
     expect(find.text('Registrar sueño'), findsOneWidget);
     await next(tester);
     expect(find.text('El aviso de ejercicio'), findsOneWidget);
+    // Sin «Registrar Actividad», el aviso no tiene nada registrado que enseñar.
+    expect(find.text('Ya has registrado hoy'), findsNothing);
+    expect(find.textContaining('aparece la primera sesión'), findsOneWidget);
     await next(tester);
     expectTexts(['Inicio  09:45', 'Fin  10:45']);
     expect(find.textContaining('3 veces al día a horas al azar y la última a las 23:00'), findsOneWidget);

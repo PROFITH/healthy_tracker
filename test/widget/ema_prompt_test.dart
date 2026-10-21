@@ -11,6 +11,7 @@ import 'package:healthy_tracker/features/ema/ema_prompt.dart';
 import 'package:healthy_tracker/features/ema/ema_prompt_screen.dart';
 import 'package:healthy_tracker/features/ema/ema_repository.dart';
 import 'package:healthy_tracker/features/ema/ema_settings_screen.dart';
+import 'package:healthy_tracker/features/ema/exercise_prompt_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -27,6 +28,7 @@ void main() {
   setUp(() async {
     final db = await DatabaseHelper.instance.database;
     await db.delete('ema_prompts');
+    await db.delete('generic_activity_logs', where: 'participant_id = ?', whereArgs: [participant]);
   });
 
   tearDownAll(() async {
@@ -44,6 +46,24 @@ void main() {
     ]);
     return inserted.single;
   }
+
+  /// Una actividad registrada desde «Registrar Actividad».
+  Future<void> logActivity(String description, DateTime start, DateTime end) =>
+      DatabaseHelper.instance.insertGenericActivityLog({
+        'participant_id': participant,
+        'activity_code': '12020',
+        'activity_description': description,
+        'mets': 7.5,
+        'start_time': start.toIso8601String(),
+        'end_time': end.toIso8601String(),
+        'intensity_likert': 5,
+        'borg_rpe': 5,
+        'notes': '',
+        'is_synced': 0,
+      });
+
+  Future<List<Map<String, dynamic>>> activityLogs() async => (await DatabaseHelper.instance.database)
+      .query('generic_activity_logs', where: 'participant_id = ?', whereArgs: [participant]);
 
   EmaRandomAnswer answerAt(DateTime end) => EmaRandomAnswer(
     start: end.subtract(const Duration(minutes: 30)),
@@ -104,6 +124,17 @@ void main() {
       expect(closed.status, EmaStatus.answered);
       expect(closed.openedTime, isNotNull);
       expect((await repository.openPrompts(participant, now)).single.kind, EmaKind.random);
+    });
+
+    test('las actividades de un día incluyen las que cruzan la medianoche', () async {
+      await logActivity('Ayer', DateTime(2026, 10, 21, 18), DateTime(2026, 10, 21, 19));
+      await logActivity('Cruza la medianoche', DateTime(2026, 10, 21, 23, 30), DateTime(2026, 10, 22, 0, 30));
+      await logActivity('Por la tarde', DateTime(2026, 10, 22, 18), DateTime(2026, 10, 22, 19));
+      await logActivity('Por la mañana', DateTime(2026, 10, 22, 7, 30), DateTime(2026, 10, 22, 8, 15));
+      await logActivity('Mañana', DateTime(2026, 10, 23, 7), DateTime(2026, 10, 23, 8));
+
+      final rows = await DatabaseHelper.instance.activityLogsOn(participant, DateTime(2026, 10, 22, 20));
+      expect(rows.map((r) => r['activity_description']), ['Cruza la medianoche', 'Por la mañana', 'Por la tarde']);
     });
 
     test('los avisos de prueba no se envían a REDCap', () async {
@@ -186,6 +217,84 @@ void main() {
     expect(saved.context, EmaContext.leisure);
     expect(saved.recallEnd!.difference(saved.recallStart!).inMinutes, 20);
     expect(saved.openedTime, isNotNull);
+  });
+
+  testWidgets('El aviso de ejercicio enseña lo ya registrado y deja guardar sin repetirlo', (tester) async {
+    final now = DateTime.now();
+    late EmaPrompt prompt;
+    await tester.runAsync(() async {
+      await logActivity(
+        'Trotar, en general, ritmo propio',
+        DateTime(now.year, now.month, now.day, 7, 30),
+        DateTime(now.year, now.month, now.day, 8, 15),
+      );
+      prompt = await insertPrompt(now.subtract(const Duration(minutes: 1)), kind: EmaKind.exercise, expiryMinutes: 180);
+    });
+
+    // Alto suficiente para que el botón «Guardar» esté siempre construido.
+    await tester.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: ExercisePromptScreen(promptId: prompt.id!)));
+    await pumpUntil(tester, find.byKey(const ValueKey('exercise_logged')));
+    expect(find.text('Ya has registrado hoy'), findsOneWidget);
+    expect(find.text('Trotar, en general, ritmo propio'), findsOneWidget);
+    expect(find.text('07:30-08:15'), findsOneWidget);
+
+    FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('exercise_save')));
+    expect(save().onPressed, isNull);
+
+    // «Sí» no abre una sesión vacía: la carrera ya está registrada.
+    await tester.tap(find.byKey(const ValueKey('exercise_yes')));
+    await tester.pump();
+    expect(find.text('Sesión 1'), findsNothing);
+    expect(find.text('Añadir una sesión'), findsOneWidget);
+    expect(save().onPressed, isNotNull);
+
+    // Una sesión añadida hay que completarla o quitarla.
+    await tester.tap(find.byKey(const ValueKey('exercise_add')));
+    await tester.pump();
+    expect(find.text('Sesión 1'), findsOneWidget);
+    expect(save().onPressed, isNull);
+    await tester.tap(find.byTooltip('Quitar sesión'));
+    await tester.pump();
+    expect(find.text('Sesión 1'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('exercise_save')));
+    await pumpUntil(tester, find.text('¡Gracias! Respuesta guardada.'));
+
+    late EmaPrompt saved;
+    late List<Map<String, dynamic>> logs;
+    await tester.runAsync(() async {
+      saved = (await repository.getById(prompt.id!))!;
+      logs = await activityLogs();
+    });
+    expect(saved.status, EmaStatus.answered);
+    expect(saved.exerciseDone, isTrue);
+    expect(logs, hasLength(1));
+  });
+
+  testWidgets('Sin nada registrado, «Sí» en el aviso de ejercicio abre la primera sesión', (tester) async {
+    late EmaPrompt prompt;
+    await tester.runAsync(() async {
+      prompt = await insertPrompt(
+        DateTime.now().subtract(const Duration(minutes: 1)),
+        kind: EmaKind.exercise,
+        expiryMinutes: 180,
+      );
+    });
+
+    await tester.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: ExercisePromptScreen(promptId: prompt.id!)));
+    await pumpUntil(tester, find.byKey(const ValueKey('exercise_yes')));
+    expect(find.byKey(const ValueKey('exercise_logged')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('exercise_yes')));
+    await tester.pump();
+    expect(find.text('Sesión 1'), findsOneWidget);
+    expect(find.byTooltip('Quitar sesión'), findsNothing);
+    expect(find.text('Añadir otra sesión'), findsOneWidget);
+    expect(tester.widget<FilledButton>(find.byKey(const ValueKey('exercise_save'))).onPressed, isNull);
   });
 
   testWidgets('Ajustes de avisos: cambia el total y las comidas y guarda en el teléfono', (tester) async {

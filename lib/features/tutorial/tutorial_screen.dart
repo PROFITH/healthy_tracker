@@ -399,7 +399,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
       _paragraph(
         'Llega cada día a las ${_clock(minute)}. Tienes ${_duration(_ema.fixedExpiryMinutes)} para contestar.',
       ),
-      ExercisePromptModel(now: _now),
+      ExercisePromptModel(now: _now, showLogged: widget.config.enableGenericActivity),
     ];
   }
 

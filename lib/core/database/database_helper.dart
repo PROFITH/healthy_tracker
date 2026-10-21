@@ -336,6 +336,27 @@ class DatabaseHelper {
     );
   }
 
+  /// Actividades del participante que caen, aunque sea en parte, en el día
+  /// de [day], de la primera a la última.
+  Future<List<Map<String, dynamic>>> activityLogsOn(String participantId, DateTime day) async {
+    final db = await instance.database;
+    final dayStart = DateTime(day.year, day.month, day.day);
+    final dayEnd = DateTime(day.year, day.month, day.day + 1);
+    final rows = await db.query(
+      'generic_activity_logs',
+      where: 'participant_id = ?',
+      whereArgs: [participantId],
+      orderBy: 'start_time',
+    );
+    bool onDay(Map<String, dynamic> row) {
+      final start = DateTime.tryParse(row['start_time']?.toString() ?? '');
+      final end = DateTime.tryParse(row['end_time']?.toString() ?? '');
+      return start != null && end != null && start.isBefore(dayEnd) && end.isAfter(dayStart);
+    }
+
+    return rows.where(onDay).toList();
+  }
+
   /// Guarda o actualiza la configuración descargada desde REDCap en el onboarding
   Future<void> saveParticipantConfig(Map<String, dynamic> config) async {
     final db = await instance.database;

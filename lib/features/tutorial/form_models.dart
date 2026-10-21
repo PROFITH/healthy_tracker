@@ -729,11 +729,13 @@ class PendingPromptModel extends StatelessWidget {
   }
 }
 
-/// Aviso de ejercicio de la noche.
+/// Aviso de ejercicio de la noche. Con [showLogged], el ejercicio que ya se
+/// registró ese día sale arriba (el de [ActivityModel]).
 class ExercisePromptModel extends StatelessWidget {
   final DateTime now;
+  final bool showLogged;
 
-  const ExercisePromptModel({super.key, required this.now});
+  const ExercisePromptModel({super.key, required this.now, this.showLogged = false});
 
   static const activity = CompendiumActivity(
     code: '02054',
@@ -749,6 +751,33 @@ class ExercisePromptModel extends StatelessWidget {
       title: 'Ejercicio de hoy',
       color: color,
       sections: [
+        if (showLogged)
+          ModelSection(
+            color: color,
+            example: Card(
+              margin: EdgeInsets.zero,
+              color: Colors.green.shade50,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Ya has registrado hoy', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.check_circle, color: color),
+                      title: Text(ActivityModel.activity.description),
+                      subtitle: Text(
+                        '${TimeRangeField.clock(_at(now, 7, 30))}-${TimeRangeField.clock(_at(now, 8, 15))}',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            howTo: 'Lo que ya apuntaste hoy en «Registrar Actividad» sale aquí arriba. No hace falta repetirlo.',
+          ),
         ModelSection(
           title: '¿Has hecho ejercicio físico hoy?',
           titleSize: 20,
@@ -772,7 +801,10 @@ class ExercisePromptModel extends StatelessWidget {
               ),
             ],
           ),
-          howTo: 'Si hoy no has hecho ejercicio, marca «No» y guarda. Si marcas «Sí», aparece la primera sesión.',
+          howTo: showLogged
+              ? 'Si hoy no has hecho ejercicio, marca «No» y guarda. Si marcas «Sí», añade solo las sesiones que no '
+                  'estén ya arriba; si ya está todo, guarda sin añadir nada.'
+              : 'Si hoy no has hecho ejercicio, marca «No» y guarda. Si marcas «Sí», aparece la primera sesión.',
         ),
         ModelSection(
           color: color,
