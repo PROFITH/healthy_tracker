@@ -17,6 +17,11 @@ class TimeRangeField extends StatelessWidget {
   final IconData endIcon;
   final bool allowDayChange;
 
+  /// Reloj con el que se decide «hoy» y «ayer» y el último día elegible
+  /// (el del teléfono si no se da otro; los formularios con hora inyectada
+  /// pasan la suya).
+  final DateTime Function()? now;
+
   const TimeRangeField({
     super.key,
     required this.start,
@@ -28,6 +33,7 @@ class TimeRangeField extends StatelessWidget {
     this.startIcon = Icons.play_arrow,
     this.endIcon = Icons.stop,
     this.allowDayChange = false,
+    this.now,
   });
 
   static String clock(DateTime t) =>
@@ -91,7 +97,7 @@ class TimeRangeField extends StatelessWidget {
   }
 
   Future<void> _pickDay(BuildContext context) async {
-    final now = DateTime.now();
+    final now = (this.now ?? DateTime.now)();
     final picked = await showDatePicker(
       context: context,
       initialDate: DateTime(end.year, end.month, end.day),
@@ -108,7 +114,10 @@ class TimeRangeField extends StatelessWidget {
   Widget build(BuildContext context) {
     final minutes = end.difference(start).inMinutes;
     final sameDay = daysBetween(start, end) == 0;
-    final days = sameDay ? dayLabel(end) : '${dayLabel(start)} → ${dayLabel(end)}';
+    final today = (now ?? DateTime.now)();
+    final days = sameDay
+        ? dayLabel(end, now: today)
+        : '${dayLabel(start, now: today)} → ${dayLabel(end, now: today)}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

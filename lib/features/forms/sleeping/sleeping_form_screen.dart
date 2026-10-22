@@ -352,6 +352,7 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
                   startIcon: Icons.bedtime,
                   endIcon: Icons.wb_sunny,
                   allowDayChange: true,
+                  now: _now,
                   onChanged: (start, end) => setState(() {
                     _start = start;
                     _end = end;

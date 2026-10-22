@@ -44,9 +44,8 @@ class AppTheme {
 
   static ThemeData _theme(Brightness brightness) {
     final scheme = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
-    return ThemeData(
-      colorScheme: scheme,
-      useMaterial3: true,
+    final base = ThemeData(colorScheme: scheme, useMaterial3: true);
+    return base.copyWith(
       // Botones y campos un poco más altos: se tocan con el móvil en la mano.
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(minimumSize: const Size(48, 48), textStyle: const TextStyle(fontSize: 16)),
@@ -54,7 +53,22 @@ class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
       ),
-      chipTheme: const ChipThemeData(labelStyle: TextStyle(fontSize: 15)),
+      // Flutter uses the chip label style of the theme instead of its own
+      // defaults, so the style has to be complete: its font (the text
+      // theme's labelLarge) and its colour by state. With only a font size,
+      // the labels of every chip were drawn white in both themes.
+      chipTheme: ChipThemeData(
+        labelStyle: (base.textTheme.labelLarge ?? const TextStyle()).copyWith(
+          fontSize: 15,
+          color: WidgetStateColor.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) return scheme.onSurface.withValues(alpha: 0.38);
+            // Selected chips get a tint of the form colour as background, so
+            // the plain text colour reads on them in both themes.
+            if (states.contains(WidgetState.selected)) return scheme.onSurface;
+            return scheme.onSurfaceVariant;
+          }),
+        ),
+      ),
       cardTheme: const CardThemeData(margin: EdgeInsets.zero),
       snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
     );

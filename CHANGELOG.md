@@ -25,6 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Google Drive screen («Conexión con Google Drive») no longer explains the route; that is in the docs for the team.
 
 ### Fixed
+- The labels of every chip (devices, what was done, reasons, meal types, prompt answers) were drawn white in both themes, so they could not be read in the light theme: the theme's chip style only set a font size, and Flutter uses that style instead of its own defaults, colour included. The style now gives the label its colour in both themes.
 - Opening the database from several places at once (the home screen's summary, prompts and Drive upload) no longer fails the migration with «duplicate column».
 - Notifications are now initialized at start-up, and Android registers the receivers that deliver scheduled notifications and restore them after a reboot.
 - The time zone for scheduled notifications is set to Europe/Madrid instead of the `timezone` package default (UTC).
