@@ -159,7 +159,21 @@ class DatabaseHelper {
       )
     ''');
 
-    // 8. Compendio de Actividades Físicas completo (se carga desde assets/compendium)
+    // 8. Prueba de la cama: una fila por fase (cama vacía, tumbado, pareja)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS bed_calibrations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        run_start TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        status TEXT NOT NULL,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    // 9. Compendio de Actividades Físicas completo (se carga desde assets/compendium)
     await db.execute('''
       CREATE TABLE IF NOT EXISTS compendium (
         code TEXT PRIMARY KEY,
@@ -221,6 +235,7 @@ class DatabaseHelper {
     'sleeping_logs',
     'eating_logs',
     'ema_prompts',
+    'bed_calibrations',
   ];
 
   /// Búsqueda de alimentos en BEDCA

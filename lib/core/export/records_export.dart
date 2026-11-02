@@ -79,6 +79,7 @@ class RecordsExport {
     'generic_activity_logs': 'generic',
     'sleeping_logs': 'sleeping',
     'eating_logs': 'eating',
+    'bed_calibrations': 'bed',
   };
 
   /// `healthy_tracker_<participante>_<fecha>_<hora>.json`.

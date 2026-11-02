@@ -94,11 +94,11 @@ void main() {
     await insertSleep();
 
     final results = await RedCapService.syncAllData('P1');
-    expect(results, {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0});
+    expect(results, {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0});
     expect(await RedCapService.syncEmaPrompts('P1'), 0);
     expect(await RedCapService.fetchParticipantConfig('P1'), isNull);
     expect(calls, 0);
-    expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 1, 'eating': 0, 'ema': 0});
+    expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 1, 'eating': 0, 'ema': 0, 'bed': 0});
   });
 
   test('proyecto clásico: sin events[0], sin redcap_event_name y sin event al subir archivos', () async {
@@ -127,7 +127,7 @@ void main() {
     final upload = requests.singleWhere(_isMultipart);
     expect(upload.body, contains('act_video'));
     expect(upload.body, isNot(contains('name="event"')));
-    expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0});
+    expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0});
 
     // La configuración del participante se pide también sin evento.
     requests.clear();
@@ -181,7 +181,7 @@ void main() {
     RedCapService.client = MockClient((_) async => throw const SocketException("Failed host lookup: 'redcap.ugr.es'"));
     await insertSleep();
 
-    expect(await RedCapService.syncAllData('P1'), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0});
+    expect(await RedCapService.syncAllData('P1'), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0});
     expect(RedCapService.lastError?.message, contains('No se encuentra el servidor redcap.ugr.es'));
     expect(RedCapService.lastError?.detail, contains('Failed host lookup'));
     expect((await RedCapService.pendingCounts())['sleeping'], 1);

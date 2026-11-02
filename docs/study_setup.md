@@ -36,6 +36,10 @@ The REDCap screens are for the team: tokens are shown masked and are never writt
 - **Ajustes de avisos**: prompts on or off, total per day, times of the fixed prompts, days, minimum gap, time to answer (2 h for «¿Qué estabas haciendo?», 3 h for sleep, meal and exercise, by default) and the proposed recall period. Saving rebuilds the prompts that have not fired yet. Details in [ema.md](ema.md).
 - **Comprobar avisos**: whether notifications and exact alarms are allowed, how many prompts are scheduled, a test notification, a real test prompt in one minute and the unlock test. Do this at the Day 0 visit with the participant.
 
+## Bed test (Ajustes del estudio → Prueba de la cama)
+
+For studies with an accelerometer under the mattress: turn on **Prueba de la cama** and the home screen asks the participant to do it the first night at home (empty bed, then lying still; optionally both sides and the bed partner). **Hacer la prueba ahora** shows it at the Day 0 visit. Details and REDCap fields in [bed_calibration.md](bed_calibration.md).
+
 ## Data (Ajustes del estudio → Datos)
 
 - **Exportar registros a un archivo**: everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Format in [export_format.md](export_format.md).

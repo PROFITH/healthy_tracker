@@ -12,6 +12,9 @@ import '../../core/network/redcap_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
+import '../bed_calibration/bed_calibration_config.dart';
+import '../bed_calibration/bed_calibration_repository.dart';
+import '../bed_calibration/bed_calibration_screen.dart';
 import '../ema/ema_banner.dart';
 import '../forms/eating/eating_form_screen.dart';
 import '../forms/generic/generic_form_screen.dart';
@@ -42,6 +45,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late AppStudyConfig _config = widget.config;
   Map<String, int> _today = const {};
 
+  /// Prueba de la cama: ajustes y si ya está hecha.
+  BedCalibrationConfig _bed = const BedCalibrationConfig();
+  bool _bedDone = true;
+
   @override
   void initState() {
     super.initState();
@@ -50,6 +57,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _upload();
       _refreshToday();
+      _refreshBed();
     });
     if (widget.showTutorial) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -90,6 +98,28 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _refreshBed() async {
+    try {
+      final bed = await BedCalibrationConfig.load();
+      final done = !bed.enabled || await BedCalibrationRepository().lastCompleted(_config.participantId) != null;
+      if (!mounted) return;
+      setState(() {
+        _bed = bed;
+        _bedDone = done;
+      });
+    } catch (e) {
+      debugPrint('No se pudo leer la prueba de la cama: $e');
+    }
+  }
+
+  Future<void> _openBedCalibration() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => BedCalibrationScreen(participantId: _config.participantId, config: _bed)),
+    );
+    _upload(afterForm: true);
+    await _refreshBed();
+  }
+
   /// Abre un formulario y, al volver, actualiza el resumen y envía lo nuevo.
   Future<void> _openForm(Widget form) async {
     await Navigator.of(context).push(MaterialPageRoute(builder: (_) => form));
@@ -113,6 +143,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       ),
     );
     if (mounted) setState(() {});
+    await _refreshBed();
   }
 
   Future<void> _openRedcapSettings() async {
@@ -387,6 +418,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               participantId: config.participantId,
               recallMinutes: config.ema.recallMinutes,
               onAnswered: _refreshToday,
+            ),
+          if (_bed.enabled && !_bedDone)
+            Card(
+              key: const ValueKey('home_bed'),
+              color: context.tint(BedCalibrationScreen.color),
+              child: ListTile(
+                leading: Icon(Icons.bed_outlined, color: context.accent(BedCalibrationScreen.color)),
+                title: const Text('Prueba de la cama'),
+                subtitle: const Text('Hazla esta noche antes de acostarte, con el sensor ya bajo el colchón'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openBedCalibration,
+              ),
             ),
           _TodayCard(counts: _today, participantId: config.participantId),
           const SizedBox(height: 20),

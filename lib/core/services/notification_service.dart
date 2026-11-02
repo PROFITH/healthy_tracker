@@ -154,6 +154,33 @@ class NotificationService {
         NotificationDetails(android: _emaAndroidDetails(null), iOS: _emaDarwinDetails),
       );
 
+  /// Id de la notificación que avisa del final de una fase de la prueba de
+  /// la cama (solo hay una a la vez).
+  static const bedStepNotificationId = emaNotificationIdBase - 2;
+
+  /// Avisa en [when] de que termina una fase de la prueba de la cama, por si
+  /// el móvil tiene la pantalla apagada o la app está en segundo plano.
+  Future<void> scheduleBedStepEnd({required DateTime when, required String title, required String body}) async {
+    final details = NotificationDetails(android: _emaAndroidDetails(null), iOS: _emaDarwinDetails);
+    final scheduled = tz.TZDateTime.from(when.toUtc(), tz.UTC);
+    Future<void> schedule(AndroidScheduleMode mode) => _notificationsPlugin.zonedSchedule(
+          bedStepNotificationId,
+          title,
+          body,
+          scheduled,
+          details,
+          androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        );
+    try {
+      await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+    } catch (_) {
+      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+    }
+  }
+
+  Future<void> cancelBedStepEnd() => _notificationsPlugin.cancel(bedStepNotificationId);
+
   /// Estado de los permisos y avisos programados, para «Comprobar avisos».
   Future<NotificationDiagnostics> diagnostics() async {
     bool? enabled;

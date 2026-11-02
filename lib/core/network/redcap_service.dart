@@ -95,6 +95,7 @@ class RedCapService {
       'sleeping': await count('sleeping_logs'),
       'eating': await count('eating_logs'),
       'ema': (await (repository ?? EmaRepository()).pendingSync()).length,
+      'bed': await count('bed_calibrations'),
     };
   }
 
@@ -214,7 +215,7 @@ class RedCapService {
   static Future<Map<String, int>> syncAllData(String participantId) async {
     // Sin token, nada sale del móvil: los registros esperan con is_synced = 0.
     if (!_settings.hasToken) {
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0};
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0};
     }
 
     lastError = null;
@@ -229,6 +230,8 @@ class RedCapService {
     // Los avisos aleatorios van en un envío aparte: si al proyecto REDCap aún
     // le faltan sus campos, el resto de registros se sincroniza igual.
     final int syncedEma = await syncEmaPrompts(participantId);
+    // La prueba de la cama, también aparte, por la misma razón.
+    final int syncedBed = await syncBedCalibrations(participantId);
 
     final db = await DatabaseHelper.instance.database;
 
@@ -246,12 +249,12 @@ class RedCapService {
         nonWearLogs.length + activityLogs.length + sleepingLogs.length + eatingLogs.length;
     if (totalLogs == 0) {
       debugPrint('No hay registros locales pendientes de sincronizar.');
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma};
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed};
     }
 
     final firstInstance = await _getNextInstanceNumber(participantId);
     if (firstInstance == null) {
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma};
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed};
     }
     int currentInstance = firstInstance;
     final List<Map<String, dynamic>> payload = [];
@@ -374,6 +377,7 @@ class RedCapService {
       'sleeping': syncedSleeping,
       'eating': syncedEating,
       'ema': syncedEma,
+      'bed': syncedBed,
     };
   }
 
@@ -423,6 +427,45 @@ class RedCapService {
     return 0;
   }
 
+  /// 4. PRUEBA DE LA CAMA: envía las fases pendientes como instancias del
+  /// formulario 'healthy_tracker' con entry_type = 6.
+  static Future<int> syncBedCalibrations(String participantId) async {
+    if (!_settings.hasToken) return 0;
+    try {
+      final db = await DatabaseHelper.instance.database;
+      final rows = await db.query('bed_calibrations', where: pendingWhere, orderBy: 'start_time');
+      if (rows.isEmpty) return 0;
+      final firstInstance = await _getNextInstanceNumber(participantId);
+      if (firstInstance == null) return 0;
+      var instance = firstInstance;
+      final payload = [
+        for (final row in rows)
+          {...logRecord('bed_calibrations', participantId, row), 'redcap_repeat_instance': instance++},
+      ];
+      final response = await _post({
+        'content': 'record',
+        'format': 'json',
+        'type': 'flat',
+        'overwriteBehavior': 'normal',
+        'forceAutoNumber': 'false',
+        'data': jsonEncode(payload),
+        'returnContent': 'count',
+        'returnFormat': 'json',
+      }, const Duration(seconds: 45));
+      debugPrint('REDCap Sync prueba de la cama [${response.statusCode}]: ${response.body}');
+      if (response.statusCode == 200) {
+        final resData = jsonDecode(response.body);
+        if (resData['count'] != null && (resData['count'] as num) > 0) {
+          await _markSynced(db, 'bed_calibrations', rows);
+          return rows.length;
+        }
+      }
+    } catch (e, stack) {
+      debugPrint('Excepción durante la sincronización de la prueba de la cama: $e\n$stack');
+    }
+    return 0;
+  }
+
   /// Fila de REDCap de un aviso (sueño, comida, ejercicio o aleatorio). Sin
   /// [instance], la fila va sin `redcap_repeat_instance` (un archivo
   /// exportado: la numera lab_protocol_timer al enviarla).
@@ -462,6 +505,7 @@ class RedCapService {
     '3': ['sleep_onset', 'sleep_wake'],
     '4': ['meal_time', 'meal_time_end'],
     '5': ['ema_type', 'ema_scheduled'],
+    '6': ['bedcal_phase', 'bedcal_start'],
   };
 
   /// Fila de REDCap (sin instancia) de un registro de [table].
@@ -540,6 +584,17 @@ class RedCapService {
           "meal_total_kcal": totalKcal.roundToDouble().toString(),
           "meal_description": log['notes']?.toString() ?? '',
           "meal_json_data": log['foods_json']?.toString() ?? '',
+          "healthy_tracker_complete": "2",
+        };
+      case 'bed_calibrations':
+        return {
+          ...base,
+          "entry_type": "6",
+          "bedcal_phase": log['phase']?.toString() ?? '',
+          "bedcal_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
+          "bedcal_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+          "bedcal_status": log['status']?.toString() ?? '',
+          "bedcal_run": _formatDateTimeForRedCap(log['run_start']?.toString()),
           "healthy_tracker_complete": "2",
         };
     }
