@@ -12,6 +12,11 @@ class DatabaseHelper {
 
   DatabaseHelper._init();
 
+  // La pantalla principal pide la base de datos desde varios sitios a la vez
+  // al arrancar (resumen de hoy, avisos, envío a Drive). sqflite devuelve la
+  // misma conexión para la misma ruta, y _migrate tolera que otra apertura
+  // añada una columna primero; no se memoriza la apertura porque en las
+  // pruebas una espera iniciada en la zona de los widgets no termina nunca.
   Future<Database> get database async {
     if (_database != null) return _database!;
     _database = await _initDB('healthy_tracker.db');
@@ -137,7 +142,86 @@ class DatabaseHelper {
         is_synced INTEGER NOT NULL DEFAULT 0
       )
     ''');
+
+    // 7. Tabla de avisos aleatorios (EMA)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS ema_prompts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        scheduled_time TEXT NOT NULL,
+        expires_time TEXT NOT NULL,
+        opened_time TEXT,
+        answered_time TEXT,
+        status TEXT NOT NULL DEFAULT 'scheduled',
+        activity TEXT,
+        borg INTEGER,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    // 8. Compendio de Actividades Físicas completo (se carga desde assets/compendium)
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS compendium (
+        code TEXT PRIMARY KEY,
+        heading TEXT NOT NULL,
+        description TEXT NOT NULL,
+        mets REAL NOT NULL,
+        search_text TEXT NOT NULL
+      )
+    ''');
+
+    await _migrate(db);
   }
+
+  /// Columnas añadidas después de la primera versión. SQLite no tiene
+  /// "ADD COLUMN IF NOT EXISTS": se añade solo la que falta.
+  Future<void> _migrate(Database db) async {
+    Future<void> addColumns(String table, Map<String, String> columns) async {
+      final existing = {
+        for (final row in await db.rawQuery('PRAGMA table_info($table)')) row['name'].toString(),
+      };
+      for (final entry in columns.entries) {
+        if (existing.contains(entry.key)) continue;
+        try {
+          await db.execute('ALTER TABLE $table ADD COLUMN ${entry.key} ${entry.value}');
+        } on DatabaseException catch (e) {
+          // Otra apertura de la misma base de datos la añadió primero.
+          if (!e.toString().contains('duplicate column')) rethrow;
+        }
+      }
+    }
+
+    await addColumns('ema_prompts', {
+      'kind': "TEXT NOT NULL DEFAULT 'random'",
+      'recall_start': 'TEXT',
+      'recall_end': 'TEXT',
+      'activity_code': 'TEXT',
+      'activity_description': 'TEXT',
+      'activity_mets': 'REAL',
+      'context': 'TEXT',
+      'exercise_done': 'INTEGER',
+    });
+    await addColumns('eating_logs', {'meal_type': 'TEXT'});
+    await addColumns('generic_activity_logs', {
+      'intensity_likert': 'INTEGER DEFAULT 0',
+      'video_path': 'TEXT',
+      'source': "TEXT NOT NULL DEFAULT 'manual'",
+    });
+    // Cuándo salió el registro del móvil en un archivo (para pasarlo a REDCap
+    // desde el ordenador); ⟳ ya no lo envía, para no duplicarlo.
+    for (final table in exportableTables) {
+      await addColumns(table, {'exported_at': 'TEXT'});
+    }
+  }
+
+  /// Tablas cuyos registros van a REDCap.
+  static const exportableTables = [
+    'non_wear_logs',
+    'generic_activity_logs',
+    'sleeping_logs',
+    'eating_logs',
+    'ema_prompts',
+  ];
 
   /// Búsqueda de alimentos en BEDCA
   Future<List<Map<String, dynamic>>> searchFoods(String query) async {
@@ -159,6 +243,12 @@ class DatabaseHelper {
       debugPrint('Error en searchFoods: $e');
       return [];
     }
+  }
+
+  /// Todos los alimentos de BEDCA (para buscarlos en memoria sin tildes).
+  Future<List<Map<String, dynamic>>> allFoods() async {
+    final db = await instance.database;
+    return db.query('foods', orderBy: 'name');
   }
 
   /// Búsqueda de actividades genéricas con filtro opcional de códigos asignados
@@ -243,6 +333,53 @@ class DatabaseHelper {
     return await db.insert('sleeping_logs', row);
   }
 
+  /// Último registro de sueño del tipo [sleepType] (sus horas son las
+  /// habituales del participante), o null.
+  Future<Map<String, dynamic>?> lastSleepingLog(String participantId, String sleepType) async {
+    final db = await instance.database;
+    final rows = await db.query(
+      'sleeping_logs',
+      where: 'participant_id = ? AND sleep_type = ?',
+      whereArgs: [participantId, sleepType],
+      orderBy: 'end_time DESC',
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Comidas más recientes del participante, de la última a la primera.
+  Future<List<Map<String, dynamic>>> recentEatingLogs(String participantId, {int limit = 30}) async {
+    final db = await instance.database;
+    return db.query(
+      'eating_logs',
+      where: 'participant_id = ?',
+      whereArgs: [participantId],
+      orderBy: 'start_time DESC',
+      limit: limit,
+    );
+  }
+
+  /// Actividades del participante que caen, aunque sea en parte, en el día
+  /// de [day], de la primera a la última.
+  Future<List<Map<String, dynamic>>> activityLogsOn(String participantId, DateTime day) async {
+    final db = await instance.database;
+    final dayStart = DateTime(day.year, day.month, day.day);
+    final dayEnd = DateTime(day.year, day.month, day.day + 1);
+    final rows = await db.query(
+      'generic_activity_logs',
+      where: 'participant_id = ?',
+      whereArgs: [participantId],
+      orderBy: 'start_time',
+    );
+    bool onDay(Map<String, dynamic> row) {
+      final start = DateTime.tryParse(row['start_time']?.toString() ?? '');
+      final end = DateTime.tryParse(row['end_time']?.toString() ?? '');
+      return start != null && end != null && start.isBefore(dayEnd) && end.isAfter(dayStart);
+    }
+
+    return rows.where(onDay).toList();
+  }
+
   /// Guarda o actualiza la configuración descargada desde REDCap en el onboarding
   Future<void> saveParticipantConfig(Map<String, dynamic> config) async {
     final db = await instance.database;
@@ -283,6 +420,30 @@ class DatabaseHelper {
     }
 
     return ['Muñeca dominante', 'Muslo']; // Fallback por defecto
+  }
+
+  /// Cuántos registros tiene el participante el día de [day], para el resumen
+  /// de la pantalla principal: comidas, actividades y retiradas que empiezan
+  /// ese día, sueños que acaban ese día y avisos contestados ese día.
+  Future<Map<String, int>> countsOn(String participantId, DateTime day) async {
+    final db = await instance.database;
+    final from = DateTime(day.year, day.month, day.day).toIso8601String();
+    final to = DateTime(day.year, day.month, day.day + 1).toIso8601String();
+    Future<int> count(String table, String column, [String extra = '']) async {
+      final rows = await db.rawQuery(
+        'SELECT COUNT(*) AS n FROM $table WHERE participant_id = ? AND $column >= ? AND $column < ?$extra',
+        [participantId, from, to],
+      );
+      return Sqflite.firstIntValue(rows) ?? 0;
+    }
+
+    return {
+      'eating': await count('eating_logs', 'start_time'),
+      'sleeping': await count('sleeping_logs', 'end_time'),
+      'generic': await count('generic_activity_logs', 'start_time'),
+      'non_wear': await count('non_wear_logs', 'start_time'),
+      'ema': await count('ema_prompts', 'answered_time', " AND status = 'answered' AND kind != 'test'"),
+    };
   }
 
   /// Cierra la conexión a la base de datos y resetea la instancia en memoria (útil para tests)

@@ -1,452 +1,202 @@
-import 'dart:io';
-import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
-import '../../../core/database/database_helper.dart';
+// lib/features/forms/generic/generic_form_screen.dart
 
+import 'package:flutter/material.dart';
+
+import '../../../core/database/compendium_repository.dart';
+import '../../../core/database/database_helper.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/effort_slider.dart';
+import '../../../core/widgets/form_section.dart';
+import '../../../core/widgets/save_button.dart';
+import '../../compendium/compendium_picker.dart';
+import '../../ema/time_range_field.dart';
+
+/// «Registrar actividad»: una actividad física desde la pantalla principal.
+/// La actividad se elige en el compendio completo (el mismo buscador que los
+/// avisos), con las últimas elegidas a un toque.
 class GenericFormScreen extends StatefulWidget {
   final String participantId;
-  final List<String> assignedActivities;
+  final CompendiumRepository? compendium;
 
-  const GenericFormScreen({
-    super.key,
-    required this.participantId,
-    required this.assignedActivities,
-  });
+  const GenericFormScreen({super.key, required this.participantId, this.compendium});
+
+  static const color = Colors.green;
 
   @override
   State<GenericFormScreen> createState() => _GenericFormScreenState();
 }
 
 class _GenericFormScreenState extends State<GenericFormScreen> {
-  List<Map<String, dynamic>> _availableActivities = [];
-  String? _selectedCode;
-  bool _isLoadingActivities = true;
+  late final CompendiumRepository _compendium = widget.compendium ?? CompendiumRepository();
 
-  // Marcas temporales (Inicio y Fin)
-  DateTime _startDate = DateTime.now();
-  TimeOfDay _startTime = TimeOfDay.now();
-  DateTime _endDate = DateTime.now();
-  TimeOfDay _endTime = TimeOfDay.now();
+  CompendiumActivity? _activity;
+  List<CompendiumActivity> _recent = const [];
 
-  // Escala Likert de Intensidad (0 a 10)
-  double _intensityLikert = 3.0;
+  // Hoy, acabando ahora: el participante solo ajusta las horas.
+  late DateTime _end = _roundedNow();
+  late DateTime _start = _end.subtract(const Duration(minutes: 30));
 
+  double _effort = 3;
   final TextEditingController _notesController = TextEditingController();
-  
-  // Archivo de vídeo adjunto opcional
-  File? _recordedVideo;
-  final ImagePicker _picker = ImagePicker();
+  bool _saving = false;
 
-  bool _isSaving = false;
+  static DateTime _roundedNow() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day, now.hour, now.minute - now.minute % 5);
+  }
 
   @override
   void initState() {
     super.initState();
-    _loadAssignedActivities();
+    _loadRecent();
   }
 
-  Future<void> _loadAssignedActivities() async {
-    final activities = await DatabaseHelper.instance.searchGenericActivities(
-      '',
-      allowedCodes: widget.assignedActivities,
-    );
-
-    if (mounted) {
-      setState(() {
-        _availableActivities = activities;
-        if (_availableActivities.isNotEmpty) {
-          _selectedCode = _availableActivities.first['code'].toString();
-        }
-        _isLoadingActivities = false;
-      });
-    }
+  @override
+  void dispose() {
+    _notesController.dispose();
+    super.dispose();
   }
 
-  Future<void> _selectDateTime(bool isStart) async {
-    final DateTime? pickedDate = await showDatePicker(
-      context: context,
-      initialDate: isStart ? _startDate : _endDate,
-      firstDate: DateTime(2024),
-      lastDate: DateTime(2030),
-    );
-
-    if (pickedDate == null || !mounted) return;
-
-    final TimeOfDay? pickedTime = await showTimePicker(
-      context: context,
-      initialTime: isStart ? _startTime : _endTime,
-    );
-
-    if (pickedTime != null && mounted) {
-      setState(() {
-        if (isStart) {
-          _startDate = pickedDate;
-          _startTime = pickedTime;
-        } else {
-          _endDate = pickedDate;
-          _endTime = pickedTime;
-        }
-      });
-    }
-  }
-
-  /// Grabar vídeo con la cámara o seleccionarlo desde la galería
-  Future<void> _pickVideo(ImageSource source) async {
+  Future<void> _loadRecent() async {
     try {
-      final XFile? pickedFile = await _picker.pickVideo(
-        source: source,
-        maxDuration: const Duration(minutes: 5),
-      );
-
-      if (pickedFile != null) {
-        setState(() {
-          _recordedVideo = File(pickedFile.path);
-        });
-      }
+      final recent = await _compendium.recent(widget.participantId, limit: 4);
+      if (mounted) setState(() => _recent = recent);
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('No se pudo acceder a la cámara/vídeo: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
+      debugPrint('Sin actividades recientes: $e');
     }
   }
 
-  void _showVideoSourceOptions() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (BuildContext ctx) {
-        return SafeArea(
-          child: Wrap(
-            children: [
-              ListTile(
-                leading: const Icon(Icons.videocam, color: Colors.green),
-                title: const Text('Grabar vídeo con la cámara (máx. 60s)'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _pickVideo(ImageSource.camera);
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.video_library, color: Colors.teal),
-                title: const Text('Seleccionar de la galería'),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _pickVideo(ImageSource.gallery);
-                },
-              ),
-            ],
-          ),
+  Future<void> _pickActivity() async {
+    final picked = await pickCompendiumActivity(
+      context,
+      participantId: widget.participantId,
+      title: '¿Qué actividad hiciste?',
+      repository: widget.compendium,
+    );
+    if (picked != null && mounted) setState(() => _activity = picked);
+  }
+
+  Future<void> _save() async {
+    final activity = _activity;
+    if (activity == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Elige qué actividad has hecho.')));
+      return;
+    }
+    if (!_end.isAfter(_start)) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('La hora de fin debe ser posterior a la de inicio.')));
+      return;
+    }
+    setState(() => _saving = true);
+    try {
+      await DatabaseHelper.instance.insertGenericActivityLog({
+        'participant_id': widget.participantId,
+        'activity_code': activity.code,
+        'activity_description': activity.description,
+        'mets': activity.mets,
+        'start_time': _start.toIso8601String(),
+        'end_time': _end.toIso8601String(),
+        'intensity_likert': _effort.round(),
+        'borg_rpe': _effort.round(),
+        'notes': _notesController.text.trim(),
+        'is_synced': 0,
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('No se pudo guardar: $e'), backgroundColor: Colors.red),
         );
-      },
-    );
-  }
-
-  String _getIntensityLabel(int value) {
-    if (value == 0) return '0 - Reposo absoluto / Nada de esfuerzo';
-    if (value <= 2) return '$value - Esfuerzo muy suave / Ligero';
-    if (value <= 4) return '$value - Esfuerzo moderado';
-    if (value <= 6) return '$value - Esfuerzo algo intenso';
-    if (value <= 8) return '$value - Esfuerzo vigoroso / Muy intenso';
-    return '$value - Esfuerzo máximo / Extenuante';
-  }
-
-  void _saveActivityLog() async {
-    if (_selectedCode == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Por favor, selecciona una actividad.')),
-      );
+      }
       return;
     }
-
-    final selectedActivity = _availableActivities.firstWhere(
-      (act) => act['code'].toString() == _selectedCode,
-    );
-
-    final startDateTime = DateTime(
-      _startDate.year,
-      _startDate.month,
-      _startDate.day,
-      _startTime.hour,
-      _startTime.minute,
-    );
-
-    final endDateTime = DateTime(
-      _endDate.year,
-      _endDate.month,
-      _endDate.day,
-      _endTime.hour,
-      _endTime.minute,
-    );
-
-    if (endDateTime.isBefore(startDateTime)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('La hora de fin debe ser posterior a la de inicio.')),
-      );
-      return;
-    }
-
-    setState(() {
-      _isSaving = true;
-    });
-
-    final logData = {
-      'participant_id': widget.participantId,
-      'activity_code': selectedActivity['code'].toString(),
-      'activity_description': selectedActivity['description'].toString(),
-      'mets': (selectedActivity['mets'] as num).toDouble(),
-      'start_time': startDateTime.toIso8601String(),
-      'end_time': endDateTime.toIso8601String(),
-      'intensity_likert': _intensityLikert.toInt(),
-      'borg_rpe': _intensityLikert.toInt(),
-      'notes': _notesController.text.trim(),
-      'video_path': _recordedVideo?.path, // Ruta del archivo local o null si no se grabó
-      'is_synced': 0,
-    };
-
-    await DatabaseHelper.instance.insertGenericActivityLog(logData);
-
     if (!mounted) return;
-
-    setState(() {
-      _isSaving = false;
-    });
-
+    setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Actividad registrada correctamente.'),
-        backgroundColor: Colors.green,
-      ),
+      const SnackBar(content: Text('Actividad guardada. ¡Gracias!'), backgroundColor: GenericFormScreen.color),
     );
-
     Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
+    const color = GenericFormScreen.color;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Registrar Actividad Física'),
-        backgroundColor: Colors.green,
+        title: const Text('Registrar actividad'),
+        backgroundColor: color,
         foregroundColor: Colors.white,
       ),
-      body: _isLoadingActivities
-          ? const Center(child: CircularProgressIndicator(color: Colors.green))
-          : SingleChildScrollView(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Selección de Actividad Asignada
-                  const Text(
-                    '1. Selecciona la actividad realizada:',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedCode,
-                    decoration: const InputDecoration(border: OutlineInputBorder()),
-                    isExpanded: true,
-                    items: _availableActivities.map((act) {
-                      final String code = act['code'].toString();
-                      final String description = act['description'].toString();
-                      final String category = act['category'].toString();
-                      return DropdownMenuItem<String>(
-                        value: code,
-                        child: Text(
-                          '$description ($category)',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) {
-                      if (val != null) setState(() => _selectedCode = val);
-                    },
-                  ),
-
-                  const Divider(height: 32),
-
-                  // 2. Marcas Temporales (Inicio y Fin)
-                  const Text(
-                    '2. Duración de la actividad (Inicio y Fin):',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
+        children: [
+          FormSection(
+            title: '¿Qué actividad has hecho?',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_recent.isNotEmpty && _activity == null) ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _selectDateTime(true),
-                          icon: const Icon(Icons.access_time, color: Colors.green),
-                          label: Text(
-                            'Inicio:\n${_startDate.day}/${_startDate.month} ${_startTime.format(context)}',
-                            textAlign: TextAlign.center,
-                          ),
+                      for (final activity in _recent)
+                        ActionChip(
+                          avatar: const Icon(Icons.history, size: 18),
+                          label: Text(activity.description),
+                          onPressed: () => setState(() => _activity = activity),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _selectDateTime(false),
-                          icon: const Icon(Icons.access_time_filled, color: Colors.green),
-                          label: Text(
-                            'Fin:\n${_endDate.day}/${_endDate.month} ${_endTime.format(context)}',
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ),
                     ],
                   ),
-
-                  const Divider(height: 32),
-
-                  // 3. Escala Likert de Intensidad (0 a 10)
-                  const Text(
-                    '3. Intensidad percibida de la actividad (0 a 10):',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  Card(
-                    color: Colors.green.shade50,
-                    elevation: 0,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 12.0, horizontal: 16.0),
-                      child: Column(
-                        children: [
-                          Text(
-                            _getIntensityLabel(_intensityLikert.round()),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.green,
-                            ),
-                            textAlign: TextAlign.center,
-                          ),
-                          Slider(
-                            value: _intensityLikert,
-                            min: 0,
-                            max: 10,
-                            divisions: 10,
-                            label: _intensityLikert.round().toString(),
-                            activeColor: Colors.green,
-                            inactiveColor: Colors.green.shade200,
-                            onChanged: (val) {
-                              setState(() => _intensityLikert = val);
-                            },
-                          ),
-                          const Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text('0 (Reposo)', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                              Text('5 (Moderada)', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                              Text('10 (Máxima)', style: TextStyle(fontSize: 12, color: Colors.grey)),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  const Divider(height: 32),
-
-                  // 4. Adjuntar Vídeo Opcional (Grabación o Galería)
-                  const Text(
-                    '4. Registro en vídeo (Opcional):',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
                   const SizedBox(height: 8),
-                  if (_recordedVideo == null)
-                    OutlinedButton.icon(
-                      onPressed: _showVideoSourceOptions,
-                      icon: const Icon(Icons.videocam_outlined, color: Colors.green),
-                      label: const Text('Grabar o adjuntar vídeo de la actividad'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.green,
-                        side: const BorderSide(color: Colors.green),
-                        minimumSize: const Size(double.infinity, 48),
-                      ),
-                    )
-                  else
-                    Card(
-                      elevation: 1,
-                      color: Colors.green.shade50,
-                      child: Padding(
-                        padding: const EdgeInsets.all(12.0),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.video_file, color: Colors.green, size: 36),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Vídeo adjuntado con éxito',
-                                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                                  ),
-                                  Text(
-                                    _recordedVideo!.path.split(Platform.pathSeparator).last,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.close, color: Colors.red),
-                              tooltip: 'Eliminar vídeo',
-                              onPressed: () {
-                                setState(() {
-                                  _recordedVideo = null;
-                                });
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-
-                  const Divider(height: 32),
-
-                  // 5. Observaciones
-                  const Text(
-                    '5. Notas / Observaciones opcionales:',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _notesController,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      hintText: 'Ej. Terreno con pendientes pronunciadas...',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-
-                  const SizedBox(height: 24),
-
-                  // Botón Guardar
-                  ElevatedButton.icon(
-                    onPressed: _isSaving ? null : _saveActivityLog,
-                    icon: const Icon(Icons.save),
-                    label: _isSaving
-                        ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text('GUARDAR ACTIVIDAD LOCALMENTE', style: TextStyle(fontSize: 16)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.green,
-                      foregroundColor: Colors.white,
-                      minimumSize: const Size(double.infinity, 50),
-                    ),
-                  ),
                 ],
+                Card(
+                  color: _activity == null ? null : context.tint(color),
+                  child: ListTile(
+                    key: const ValueKey('generic_pick_activity'),
+                    leading: Icon(_activity == null ? Icons.search : Icons.check_circle, color: context.accent(color)),
+                    title: Text(_activity?.description ?? 'Buscar la actividad'),
+                    subtitle: Text(_activity?.heading ?? 'Caminar, correr, bici, limpiar, jardín...'),
+                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+                    onTap: _pickActivity,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          FormSection(
+            title: '¿Desde cuándo hasta cuándo?',
+            child: TimeRangeField(
+              start: _start,
+              end: _end,
+              color: color,
+              allowDayChange: true,
+              onChanged: (start, end) => setState(() {
+                _start = start;
+                _end = end;
+              }),
+            ),
+          ),
+          FormSection(
+            title: '¿Cuánto esfuerzo te supuso?',
+            child: EffortSlider(value: _effort, color: color, onChanged: (v) => setState(() => _effort = v)),
+          ),
+          FormSection(
+            title: 'Algo más (opcional)',
+            child: TextField(
+              controller: _notesController,
+              maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                hintText: 'Ej. por el parque, con cuestas',
+                border: OutlineInputBorder(),
               ),
             ),
+          ),
+          SaveButton(key: const ValueKey('generic_save'), color: color, saving: _saving, onPressed: _save),
+        ],
+      ),
     );
   }
 }

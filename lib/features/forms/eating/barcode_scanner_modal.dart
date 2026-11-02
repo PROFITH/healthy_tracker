@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+/// Cámara que devuelve el primer código que lee (de barras o QR).
 class BarcodeScannerModal extends StatefulWidget {
-  const BarcodeScannerModal({super.key});
+  final String title;
+
+  const BarcodeScannerModal({super.key, this.title = 'Escanear Código de Barras'});
 
   @override
   State<BarcodeScannerModal> createState() => _BarcodeScannerModalState();
@@ -39,7 +42,7 @@ class _BarcodeScannerModalState extends State<BarcodeScannerModal> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Escanear Código de Barras'),
+        title: Text(widget.title),
         backgroundColor: Colors.orange,
         foregroundColor: Colors.white,
         actions: [

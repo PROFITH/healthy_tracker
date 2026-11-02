@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../features/ema/ema_config.dart';
+
 /// Configuración del estudio cargada para un participante desde REDCap
 class AppStudyConfig {
   final String participantId;
@@ -13,6 +15,9 @@ class AppStudyConfig {
   final List<String> assignedActivities;
   final List<String> prefilledMeals;
 
+  /// Avisos (EMA). Se configuran en la app (`EmaConfig.load`), no en REDCap.
+  final EmaConfig ema;
+
   AppStudyConfig({
     required this.participantId,
     this.proyectoMadre,
@@ -24,6 +29,7 @@ class AppStudyConfig {
     required this.nonWearDevices,
     required this.assignedActivities,
     required this.prefilledMeals,
+    this.ema = const EmaConfig.disabled(),
   });
 
   factory AppStudyConfig.fromRedCapJson(Map<String, dynamic> json) {
@@ -121,6 +127,21 @@ class AppStudyConfig {
     );
   }
 
+  /// La misma configuración con otros ajustes de avisos.
+  AppStudyConfig withEma(EmaConfig ema) => AppStudyConfig(
+        participantId: participantId,
+        proyectoMadre: proyectoMadre,
+        idProyectoMadre: idProyectoMadre,
+        enableNonWear: enableNonWear,
+        enableGenericActivity: enableGenericActivity,
+        enableEating: enableEating,
+        enableSleeping: enableSleeping,
+        nonWearDevices: nonWearDevices,
+        assignedActivities: assignedActivities,
+        prefilledMeals: prefilledMeals,
+        ema: ema,
+      );
+
   // --- MÉTODOS DE SERIALIZACIÓN LOCAL ---
 
   Map<String, dynamic> toMap() {
@@ -135,6 +156,7 @@ class AppStudyConfig {
       'nonWearDevices': nonWearDevices,
       'assignedActivities': assignedActivities,
       'prefilledMeals': prefilledMeals,
+      'ema': ema.toMap(),
     };
   }
 
@@ -150,6 +172,9 @@ class AppStudyConfig {
       nonWearDevices: List<String>.from(map['nonWearDevices'] ?? []),
       assignedActivities: List<String>.from(map['assignedActivities'] ?? []),
       prefilledMeals: List<String>.from(map['prefilledMeals'] ?? []),
+      ema: EmaConfig.fromMap(
+        map['ema'] == null ? null : Map<String, dynamic>.from(map['ema'] as Map),
+      ),
     );
   }
 

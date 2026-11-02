@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Added
+- Random prompts (EMA): stratified random schedule per participant from optional Day 0 REDCap fields, local notifications that open a one-tap question with optional effort rating, a home card for an open prompt, and synchronization as `entry_type = 5` in a separate REDCap request. See `docs/ema.md`.
+- Upload to Google Drive (first screen, or home screen menu → **Ajustes del estudio** → **Conexiones**, beside REDCap): for phones that cannot reach REDCap, what has not left the phone goes, with its photos, to the study's Drive folder through the Apps Script in `tools/drive_upload/Code.gs`, when the app opens, after each form or prompt and with ⟳; lab_protocol_timer sends the folder to REDCap. The study link (address and key) is pasted or read as a QR code. See `docs/drive_upload.md`.
+- **Exportar registros a un archivo** (home screen menu → **Ajustes del estudio**): everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Exported records get `exported_at` and ⟳ no longer sends them. Format in `docs/export_format.md`.
+- Home screen for the participant: a card with what they registered today, four big buttons (**Comida**, **Sueño**, **Actividad**, **Sin dispositivo**) and a reminder that nothing has to wait for a prompt. The menu keeps only **Ver tutorial**, **Tema claro u oscuro** and **Ajustes del estudio**.
+- **Ajustes del estudio** gathers what the research team sets: the two connections (REDCap and Google Drive, side by side with their status, also on the first screen), **Ajustes de avisos**, **Comprobar avisos** and **Exportar registros a un archivo**. `docs/study_setup.md` explains each step for study administrators.
+- Light or dark theme (**Tema claro u oscuro**: as the phone, light or dark), stored on the phone; every screen reads well in both.
+- Open prompts appear on the home screen as «Por contestar» cards with the prompt time and the time left.
+
+### Changed
+- Prompts can be answered for 2 hours («¿Qué estabas haciendo?» and the last prompt; 15 to 240 minutes in the settings, phones with the old default of 30 are moved to 120) and the notification stays in the tray until it is answered or its time runs out; the proposed recall period counts back from the time the prompt fired.
+- The forms are short questions with one-tap options: devices, what was done and why as chips (the stored REDCap values are unchanged), a perceived-effort scale with the label of each value, recent activities one tap away, and one **Guardar** button. Titles: **Registrar comida**, **Registrar sueño**, **Registrar actividad**, **Me he quitado el dispositivo**.
+- The tutorial is short: the prompts, each form filled in with an example (without explanations under every section) and, at the end, that the participant can register anything at any time. The welcome page is gone.
+- The Google Drive screen («Conexión con Google Drive») no longer explains the route; that is in the docs for the team.
+
+### Fixed
+- The labels of every chip (devices, what was done, reasons, meal types, prompt answers) were drawn white in both themes, so they could not be read in the light theme: the theme's chip style only set a font size, and Flutter uses that style instead of its own defaults, colour included. The style now gives the label its colour in both themes.
+- Opening the database from several places at once (the home screen's summary, prompts and Drive upload) no longer fails the migration with «duplicate column».
+- Notifications are now initialized at start-up, and Android registers the receivers that deliver scheduled notifications and restore them after a reboot.
+- The time zone for scheduled notifications is set to Europe/Madrid instead of the `timezone` package default (UTC).
+- Android no longer backs up or restores app data, so reinstalling the app starts without a participant instead of restoring the previous participant ID and records.
+- REDCap connection failures say why in plain Spanish (server not found from this network, no answer, certificate not recognised, request blocked before reaching REDCap, token rejected) with the technical detail, in **Probar conexión**, on the first screen and after the sync button, which no longer reports «Sincronización completada» when nothing could be sent.
+- A sync that cannot read the last REDCap instance sends nothing; it used to start at instance 1 and could overwrite earlier records.
+- REDCap calls also trust HARICA's 2021 root certificates, used by European university servers since 2025 and missing from the store Flutter reads on many Android phones.
+- The default REDCap address is the one the UGR gives for its REDCap, `https://minerva.ugr.es/api/`, instead of `redcap.ugr.es`, which does not resolve outside the UGR network. Both only accept connections from the UGR network or its VPN.
+- Meal photos are copied into the app's own storage when the form is saved; they used to stay in the cache, which the system may empty before the photo reaches REDCap. Unsent photos still in the cache are copied at start-up.
+
 ## [1.0.0] - 2026-08-22
 
 ### Initial Release
