@@ -146,7 +146,7 @@ void main() {
 
       final result = await RecordsExport.write('R4H_001', now: now);
       expect(result.file.path, endsWith('${Platform.pathSeparator}healthy_tracker_R4H_001_20261028_101503.json'));
-      expect(result.counts, {'non_wear': 0, 'generic': 0, 'sleeping': 1, 'eating': 1, 'ema': 1, 'bed': 0});
+      expect(result.counts, {'non_wear': 0, 'generic': 0, 'sleeping': 1, 'eating': 1, 'ema': 1, 'bed': 0, 'cooper': 0});
       expect(result.records, 3);
       expect(result.photos, 1);
       expect(result.missingFiles, 0);
@@ -240,7 +240,7 @@ void main() {
       final first = await RecordsExport.write('R4H_001', now: now);
       await RecordsExport.markExported(first, now: now);
 
-      expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0});
+      expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0, 'cooper': 0});
 
       final settings = RedcapSettings(fallbackToken: '');
       await settings.save(url: 'https://redcap.ejemplo.es/api/', token: token, configEvent: '', recordsEvent: '');

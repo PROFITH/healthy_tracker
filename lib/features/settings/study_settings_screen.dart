@@ -6,6 +6,8 @@ import '../../core/constants/app_config.dart';
 import '../../core/theme/app_theme.dart';
 import '../bed_calibration/bed_calibration_config.dart';
 import '../bed_calibration/bed_calibration_screen.dart';
+import '../cooper/cooper_config.dart';
+import '../cooper/cooper_screen.dart';
 import '../ema/ema_config.dart';
 import '../ema/ema_settings_screen.dart';
 import '../ema/notification_check_screen.dart';
@@ -173,6 +175,26 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
                   ),
                 ],
               ],
+            ),
+          ),
+          _header('Prueba de Cooper'),
+          Card(
+            child: ListTile(
+              key: const ValueKey('study_cooper_run'),
+              leading: const Icon(Icons.directions_run),
+              title: const Text('Hacer la prueba de Cooper'),
+              subtitle: const Text('12 min corriendo, con el móvil en el bolsillo conectado a la banda de pecho. '
+                  'La guía el evaluador/a en la visita'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () async {
+                final cooper = await CooperConfig.load();
+                if (!context.mounted) return;
+                await Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => CooperScreen(participantId: _config.participantId, config: cooper),
+                  ),
+                );
+              },
             ),
           ),
           _header('Datos'),

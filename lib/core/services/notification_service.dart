@@ -181,6 +181,32 @@ class NotificationService {
 
   Future<void> cancelBedStepEnd() => _notificationsPlugin.cancel(bedStepNotificationId);
 
+  /// Id de la notificación que avisa del final de la prueba de Cooper.
+  static const cooperEndNotificationId = emaNotificationIdBase - 3;
+
+  /// Avisa en [when] de que terminan los 12 min de la prueba de Cooper, con
+  /// sonido y vibración aunque la pantalla se apague.
+  Future<void> scheduleCooperEnd(DateTime when) async {
+    final details = NotificationDetails(android: _emaAndroidDetails(null), iOS: _emaDarwinDetails);
+    final scheduled = tz.TZDateTime.from(when.toUtc(), tz.UTC);
+    Future<void> schedule(AndroidScheduleMode mode) => _notificationsPlugin.zonedSchedule(
+          cooperEndNotificationId,
+          'Prueba de Cooper',
+          '¡Tiempo! Para y quédate donde estás.',
+          scheduled,
+          details,
+          androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+        );
+    try {
+      await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+    } catch (_) {
+      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+    }
+  }
+
+  Future<void> cancelCooperEnd() => _notificationsPlugin.cancel(cooperEndNotificationId);
+
   /// Estado de los permisos y avisos programados, para «Comprobar avisos».
   Future<NotificationDiagnostics> diagnostics() async {
     bool? enabled;

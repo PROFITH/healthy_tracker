@@ -173,7 +173,31 @@ class DatabaseHelper {
       )
     ''');
 
-    // 9. Compendio de Actividades Físicas completo (se carga desde assets/compendium)
+    // 9. Prueba de Cooper: una fila por prueba, con la serie de pulso
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS cooper_tests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        participant_id TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        status TEXT NOT NULL,
+        lap_m INTEGER NOT NULL,
+        laps INTEGER NOT NULL,
+        extra_m REAL NOT NULL,
+        distance_m REAL NOT NULL,
+        rpe INTEGER,
+        incident INTEGER NOT NULL DEFAULT 0,
+        notes TEXT,
+        hr_device TEXT,
+        hr_mean INTEGER,
+        hr_max INTEGER,
+        hr_end INTEGER,
+        hr_json TEXT,
+        is_synced INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+
+    // 10. Compendio de Actividades Físicas completo (se carga desde assets/compendium)
     await db.execute('''
       CREATE TABLE IF NOT EXISTS compendium (
         code TEXT PRIMARY KEY,
@@ -236,6 +260,7 @@ class DatabaseHelper {
     'eating_logs',
     'ema_prompts',
     'bed_calibrations',
+    'cooper_tests',
   ];
 
   /// Búsqueda de alimentos en BEDCA

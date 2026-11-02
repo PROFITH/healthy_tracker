@@ -40,6 +40,10 @@ The REDCap screens are for the team: tokens are shown masked and are never writt
 
 For studies with an accelerometer under the mattress: turn on **Prueba de la cama** and the home screen asks the participant to do it the first night at home (empty bed, then lying still; optionally both sides and the bed partner). **Hacer la prueba ahora** shows it at the Day 0 visit. Details and REDCap fields in [bed_calibration.md](bed_calibration.md).
 
+
+## Cooper test (Ajustes del estudio → Prueba de Cooper)
+
+For a 12-min run on the track with the participant's phone in the pocket, connected to their chest strap (Polar H10 or any strap with the standard heart rate service). The evaluator opens it at the visit. Details and REDCap fields in [cooper_test.md](cooper_test.md).
 ## Data (Ajustes del estudio → Datos)
 
 - **Exportar registros a un archivo**: everything not yet in REDCap, with its photos, in `Download/healthy_tracker`, to copy by cable and send with lab_protocol_timer. Format in [export_format.md](export_format.md).

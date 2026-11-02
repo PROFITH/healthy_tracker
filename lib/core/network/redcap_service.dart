@@ -96,6 +96,7 @@ class RedCapService {
       'eating': await count('eating_logs'),
       'ema': (await (repository ?? EmaRepository()).pendingSync()).length,
       'bed': await count('bed_calibrations'),
+      'cooper': await count('cooper_tests'),
     };
   }
 
@@ -215,7 +216,7 @@ class RedCapService {
   static Future<Map<String, int>> syncAllData(String participantId) async {
     // Sin token, nada sale del móvil: los registros esperan con is_synced = 0.
     if (!_settings.hasToken) {
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0};
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0, 'cooper': 0};
     }
 
     lastError = null;
@@ -232,6 +233,8 @@ class RedCapService {
     final int syncedEma = await syncEmaPrompts(participantId);
     // La prueba de la cama, también aparte, por la misma razón.
     final int syncedBed = await syncBedCalibrations(participantId);
+    // Y la prueba de Cooper.
+    final int syncedCooper = await syncCooperTests(participantId);
 
     final db = await DatabaseHelper.instance.database;
 
@@ -249,12 +252,12 @@ class RedCapService {
         nonWearLogs.length + activityLogs.length + sleepingLogs.length + eatingLogs.length;
     if (totalLogs == 0) {
       debugPrint('No hay registros locales pendientes de sincronizar.');
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed};
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed, 'cooper': syncedCooper};
     }
 
     final firstInstance = await _getNextInstanceNumber(participantId);
     if (firstInstance == null) {
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed};
+      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed, 'cooper': syncedCooper};
     }
     int currentInstance = firstInstance;
     final List<Map<String, dynamic>> payload = [];
@@ -378,6 +381,7 @@ class RedCapService {
       'eating': syncedEating,
       'ema': syncedEma,
       'bed': syncedBed,
+      'cooper': syncedCooper,
     };
   }
 
@@ -429,18 +433,28 @@ class RedCapService {
 
   /// 4. PRUEBA DE LA CAMA: envía las fases pendientes como instancias del
   /// formulario 'healthy_tracker' con entry_type = 6.
-  static Future<int> syncBedCalibrations(String participantId) async {
+  static Future<int> syncBedCalibrations(String participantId) =>
+      _syncOwnRequest('bed_calibrations', participantId, 'prueba de la cama');
+
+  /// 5. PRUEBA DE COOPER: envía las pruebas pendientes como instancias del
+  /// formulario 'healthy_tracker' con entry_type = 7.
+  static Future<int> syncCooperTests(String participantId) =>
+      _syncOwnRequest('cooper_tests', participantId, 'prueba de Cooper');
+
+  /// Envía los registros pendientes de [table] en un envío propio, para que
+  /// un proyecto REDCap al que aún le faltan sus campos reciba igual el resto.
+  static Future<int> _syncOwnRequest(String table, String participantId, String label) async {
     if (!_settings.hasToken) return 0;
     try {
       final db = await DatabaseHelper.instance.database;
-      final rows = await db.query('bed_calibrations', where: pendingWhere, orderBy: 'start_time');
+      final rows = await db.query(table, where: pendingWhere, orderBy: 'start_time');
       if (rows.isEmpty) return 0;
       final firstInstance = await _getNextInstanceNumber(participantId);
       if (firstInstance == null) return 0;
       var instance = firstInstance;
       final payload = [
         for (final row in rows)
-          {...logRecord('bed_calibrations', participantId, row), 'redcap_repeat_instance': instance++},
+          {...logRecord(table, participantId, row), 'redcap_repeat_instance': instance++},
       ];
       final response = await _post({
         'content': 'record',
@@ -452,16 +466,16 @@ class RedCapService {
         'returnContent': 'count',
         'returnFormat': 'json',
       }, const Duration(seconds: 45));
-      debugPrint('REDCap Sync prueba de la cama [${response.statusCode}]: ${response.body}');
+      debugPrint('REDCap Sync $label [${response.statusCode}]: ${response.body}');
       if (response.statusCode == 200) {
         final resData = jsonDecode(response.body);
         if (resData['count'] != null && (resData['count'] as num) > 0) {
-          await _markSynced(db, 'bed_calibrations', rows);
+          await _markSynced(db, table, rows);
           return rows.length;
         }
       }
     } catch (e, stack) {
-      debugPrint('Excepción durante la sincronización de la prueba de la cama: $e\n$stack');
+      debugPrint('Excepción durante la sincronización de la $label: $e\n$stack');
     }
     return 0;
   }
@@ -506,6 +520,7 @@ class RedCapService {
     '4': ['meal_time', 'meal_time_end'],
     '5': ['ema_type', 'ema_scheduled'],
     '6': ['bedcal_phase', 'bedcal_start'],
+    '7': ['cooper_start'],
   };
 
   /// Fila de REDCap (sin instancia) de un registro de [table].
@@ -595,6 +610,32 @@ class RedCapService {
           "bedcal_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
           "bedcal_status": log['status']?.toString() ?? '',
           "bedcal_run": _formatDateTimeForRedCap(log['run_start']?.toString()),
+          "healthy_tracker_complete": "2",
+        };
+      case 'cooper_tests':
+        String number(Object? v) {
+          if (v == null) return '';
+          if (v is double && v == v.roundToDouble()) return v.round().toString();
+          return v.toString();
+        }
+        return {
+          ...base,
+          "entry_type": "7",
+          "cooper_start": _formatDateTimeForRedCap(log['start_time']?.toString()),
+          "cooper_end": _formatDateTimeForRedCap(log['end_time']?.toString()),
+          "cooper_status": log['status'] == 'done' ? '1' : '2',
+          "cooper_lap_m": number(log['lap_m']),
+          "cooper_laps": number(log['laps']),
+          "cooper_extra_m": number(log['extra_m']),
+          "cooper_distance_m": number(log['distance_m']),
+          "cooper_rpe": number(log['rpe']),
+          "cooper_incident": number(log['incident']),
+          "cooper_notes": log['notes']?.toString() ?? '',
+          "cooper_hr_device": log['hr_device']?.toString() ?? '',
+          "cooper_hr_mean": number(log['hr_mean']),
+          "cooper_hr_max": number(log['hr_max']),
+          "cooper_hr_end": number(log['hr_end']),
+          "cooper_hr_json": log['hr_json']?.toString() ?? '',
           "healthy_tracker_complete": "2",
         };
     }

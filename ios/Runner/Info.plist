@@ -66,6 +66,8 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Para leer el pulso de la banda de pecho durante la prueba de Cooper.</string>
 	<key>NSCameraUsageDescription</key>
     <string>HealthyTracker necesita acceso a la cámara para tomar fotografías de los platos de comida y escanear códigos de barras.</string>
     <key>NSPhotoLibraryUsageDescription</key>
