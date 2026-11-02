@@ -9,6 +9,8 @@ import 'package:healthy_tracker/core/export/records_export.dart';
 import 'package:healthy_tracker/core/network/redcap_service.dart';
 import 'package:healthy_tracker/core/network/redcap_settings.dart';
 import 'package:healthy_tracker/core/storage/app_files.dart';
+import 'package:healthy_tracker/features/bed_calibration/bed_calibration_config.dart';
+import 'package:healthy_tracker/features/bed_calibration/bed_calibration_repository.dart';
 import 'package:healthy_tracker/features/ema/ema_prompt.dart';
 import 'package:healthy_tracker/features/ema/ema_repository.dart';
 import 'package:http/http.dart' as http;
@@ -100,6 +102,41 @@ void main() {
   Map<String, dynamic> read(File file) => jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
 
   group('El archivo', () {
+    test('lleva la prueba de la cama como entry_type 6, con la fase y sus horas', () async {
+      final repository = BedCalibrationRepository();
+      final run = DateTime(2026, 11, 3, 22, 30);
+      await repository.insert(BedPhaseRecord(
+        participantId: 'R4H_001',
+        run: run,
+        phase: BedPhase.empty,
+        start: run,
+        end: run.add(const Duration(minutes: 10)),
+        status: BedPhaseStatus.done,
+      ));
+      await repository.insert(BedPhaseRecord(
+        participantId: 'R4H_001',
+        run: run,
+        phase: BedPhase.lying,
+        start: DateTime(2026, 11, 3, 22, 41),
+        end: DateTime(2026, 11, 3, 22, 51),
+        status: BedPhaseStatus.done,
+      ));
+      expect(await repository.lastCompleted('R4H_001'), DateTime(2026, 11, 3, 22, 51));
+
+      final result = await RecordsExport.write('R4H_001', now: now);
+      expect(result.counts['bed'], 2);
+      final data = read(result.file);
+      expect((data['match_fields'] as Map)['6'], ['bedcal_phase', 'bedcal_start']);
+      final rows = [for (final r in data['rows'] as List) Map<String, dynamic>.from(r as Map)];
+      expect(rows.map((r) => r['entry_type']), ['6', '6']);
+      expect(rows.first['bedcal_phase'], 'vacia');
+      expect(rows.first['bedcal_start'], '2026-11-03 22:30:00');
+      expect(rows.first['bedcal_end'], '2026-11-03 22:40:00');
+      expect(rows.last['bedcal_phase'], 'tumbado');
+      expect(rows.last['bedcal_status'], 'done');
+      expect(rows.last['bedcal_run'], '2026-11-03 22:30:00');
+    });
+
     test('lleva las filas de REDCap sin instancia, las fotos y los campos que identifican cada fila', () async {
       final photo = cachePhoto([1, 2, 3, 250, 251, 252, 7]);
       await insertMeal(photo.path);
@@ -109,7 +146,7 @@ void main() {
 
       final result = await RecordsExport.write('R4H_001', now: now);
       expect(result.file.path, endsWith('${Platform.pathSeparator}healthy_tracker_R4H_001_20261028_101503.json'));
-      expect(result.counts, {'non_wear': 0, 'generic': 0, 'sleeping': 1, 'eating': 1, 'ema': 1});
+      expect(result.counts, {'non_wear': 0, 'generic': 0, 'sleeping': 1, 'eating': 1, 'ema': 1, 'bed': 0, 'cooper': 0});
       expect(result.records, 3);
       expect(result.photos, 1);
       expect(result.missingFiles, 0);
@@ -203,7 +240,7 @@ void main() {
       final first = await RecordsExport.write('R4H_001', now: now);
       await RecordsExport.markExported(first, now: now);
 
-      expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0});
+      expect(await RedCapService.pendingCounts(), {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0, 'cooper': 0});
 
       final settings = RedcapSettings(fallbackToken: '');
       await settings.save(url: 'https://redcap.ejemplo.es/api/', token: token, configEvent: '', recordsEvent: '');

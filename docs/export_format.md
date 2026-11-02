@@ -23,7 +23,7 @@ The UGR's REDCap only accepts connections from the UGR network or its VPN, so a 
   "instrument": "healthy_tracker",
   "type_field": "entry_type",
   "match_fields": {"1": ["non_wear_start", "non_wear_end"], "...": []},
-  "counts": {"non_wear": 0, "generic": 0, "sleeping": 1, "eating": 1, "ema": 1},
+  "counts": {"non_wear": 0, "generic": 0, "sleeping": 1, "eating": 1, "ema": 1, "bed": 0, "cooper": 0},
   "rows": [{"record_id": "R4H_001", "redcap_event_name": "da_8__visita_final_arm_1",
             "redcap_repeat_instrument": "healthy_tracker", "entry_type": "4", "meal_time": "2026-10-27 14:05:00", "...": "..."}],
   "files": [{"row": 0, "field": "meal_photo", "name": "comida_20261027_140512.jpg", "size": 482113, "data": "<base64>"}],
@@ -36,8 +36,8 @@ The UGR's REDCap only accepts connections from the UGR network or its VPN, so a 
 |---|---|
 | `format`, `version` | Always `healthy_tracker_export` and `1`. A reader must refuse a version it does not know. |
 | `created` | When the file was written, local time with its UTC offset. |
-| `rows` | REDCap rows exactly as ⟳ would send them (`RedCapService.logRecord` and `buildEmaRecord`), with the records event (none in a classic project) and **without** `redcap_repeat_instance`: the instance numbers are given when the rows reach REDCap. Prompts first, then non-wear, activities, sleep and meals, each by start time. |
-| `match_fields` | Per `entry_type`, the fields that identify a row (`RedCapService.matchFields`): 1 non-wear start and end; 2 activity start, end and code; 3 sleep onset and wake; 4 meal start and end; 5 prompt type and scheduled time. |
+| `rows` | REDCap rows exactly as ⟳ would send them (`RedCapService.logRecord` and `buildEmaRecord`), with the records event (none in a classic project) and **without** `redcap_repeat_instance`: the instance numbers are given when the rows reach REDCap. Prompts first, then non-wear, activities, sleep, meals, bed-test phases and Cooper tests, each by start time. |
+| `match_fields` | Per `entry_type`, the fields that identify a row (`RedCapService.matchFields`): 1 non-wear start and end; 2 activity start, end and code; 3 sleep onset and wake; 4 meal start and end; 5 prompt type and scheduled time; 6 bed-test phase and start ([bed_calibration.md](bed_calibration.md)); 7 Cooper test start ([cooper_test.md](cooper_test.md)). |
 | `files` | Photos (`meal_photo`) and videos (`act_video`) of the rows, by row index (0-based) and field, in base64. |
 | `missing_files` | Photos or videos the phone no longer had. Their rows are in `rows`. |
 | `skipped_files` | Only in Drive uploads: photos or videos bigger than 15 MB. Their rows are in `rows`; the files come with **Exportar registros a un archivo**, which has no size limit, and lab_protocol_timer adds them to the rows REDCap already has. |
