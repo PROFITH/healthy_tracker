@@ -23,6 +23,7 @@ The app can connect to **REDCap (Research Electronic Data Capture)**, by default
 - **Sleeping (Rest & Recovery):** Record nocturnal sleep and daytime naps, timestamps (onset/wake), subjective quality ratings, and nocturnal awakenings.
 - **Generic Physical Activity:** Filter authorized study activities, set Borg Rating of Perceived Exertion (RPE 0–10), and optionally record/upload validation videos (up to 5 minutes) via camera or gallery.
 - **Non-Wear Time (Code 00000):** Track sensor removal periods across assigned devices (e.g., wrist, thigh), removal rationale (mandatory vs. discomfort), and concurrent replacement activities.
+- **Chest-strap days (optional):** The app draws two free-living days (one weekday, one weekend day) on which the participant wears the Polar H10 all day; each day can be swapped once for another of the same type, with reminders only the evening before and that morning, and heart rate and RR intervals are recorded to a CSV per day. See [docs/strap_days.md](docs/strap_days.md).
 - **Random Prompts (EMA, optional):** Stratified random notifications during the free-living days ask "What were you doing just before this prompt?"; the notification stays in the tray until it is answered or its time runs out (2 hours by default). Set in the app; see [docs/ema.md](docs/ema.md).
 
 ### 4. Robust Two-Phase REDCap Synchronization (optional)
