@@ -13,6 +13,8 @@ import '../ema/ema_settings_screen.dart';
 import '../ema/notification_check_screen.dart';
 import 'connection_tiles.dart';
 import 'export_records.dart';
+import '../strap_days/strap_day_service.dart';
+import '../strap_days/strap_days.dart';
 
 /// «Ajustes del estudio»: lo que toca el equipo del estudio, no el
 /// participante. Las dos conexiones (REDCap y Google Drive) al mismo nivel,
@@ -32,6 +34,8 @@ class StudySettingsScreen extends StatefulWidget {
 class _StudySettingsScreenState extends State<StudySettingsScreen> {
   late AppStudyConfig _config = widget.config;
   BedCalibrationConfig _bed = const BedCalibrationConfig();
+  StrapDaysConfig _strap = const StrapDaysConfig();
+  StrapDayPlan? _strapPlan;
 
   @override
   void initState() {
@@ -39,6 +43,42 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
     BedCalibrationConfig.load().then((bed) {
       if (mounted) setState(() => _bed = bed);
     });
+    _loadStrap();
+  }
+
+  Future<void> _loadStrap() async {
+    final strap = await StrapDaysConfig.load();
+    final plan = strap.enabled ? await StrapDayService.loadPlan() : null;
+    if (mounted) {
+      setState(() {
+        _strap = strap;
+        _strapPlan = plan?.participantId == _config.participantId ? plan : null;
+      });
+    }
+  }
+
+  /// Activa o desactiva los días de banda; al activarlos, sortea los días
+  /// (el periodo empieza mañana) si el participante aún no los tiene.
+  Future<void> _saveStrap(StrapDaysConfig strap, {bool redraw = false}) async {
+    await strap.save();
+    final service = StrapDayService();
+    if (redraw || !strap.enabled) await service.clear();
+    final plan = strap.enabled ? await service.ensureDrawn(_config.participantId, strap) : null;
+    if (mounted) {
+      setState(() {
+        _strap = strap;
+        _strapPlan = plan;
+      });
+    }
+  }
+
+  String _strapSummary() {
+    final plan = _strapPlan;
+    if (!_strap.enabled) return 'La banda de pecho todo el día en 2 días sorteados (1 laborable + 1 de fin de semana)';
+    if (plan == null) return 'Sin sortear';
+    return plan.strapDays
+        .map((d) => '${strapDayLabel(d.date)}${d.swapped ? ' (cambiado; salió el ${strapDayLabel(d.drawnDate)})' : ''}')
+        .join(' y ');
   }
 
   Future<void> _saveBed(BedCalibrationConfig bed) async {
@@ -124,6 +164,31 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
                     MaterialPageRoute(builder: (_) => NotificationCheckScreen(config: _config)),
                   ),
                 ),
+              ],
+            ),
+          ),
+          _header('Días de banda'),
+          Card(
+            child: Column(
+              children: [
+                SwitchListTile(
+                  key: const ValueKey('study_strap_enabled'),
+                  secondary: const Icon(Icons.monitor_heart_outlined),
+                  title: const Text('Días de banda (Polar H10)'),
+                  subtitle: Text(_strapSummary(), key: const ValueKey('study_strap_summary')),
+                  value: _strap.enabled,
+                  onChanged: (on) => _saveStrap(_strap.copyWith(enabled: on)),
+                ),
+                if (_strap.enabled) ...[
+                  const Divider(height: 1),
+                  ListTile(
+                    key: const ValueKey('study_strap_redraw'),
+                    leading: const Icon(Icons.casino_outlined),
+                    title: const Text('Volver a sortear'),
+                    subtitle: const Text('Solo en la visita del Día 0: el periodo empieza mañana'),
+                    onTap: () => _saveStrap(_strap, redraw: true),
+                  ),
+                ],
               ],
             ),
           ),

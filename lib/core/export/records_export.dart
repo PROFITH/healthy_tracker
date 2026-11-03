@@ -264,14 +264,18 @@ class RecordsExport {
     }
   }
 
-  static Future<String> _saveToDownloads(File file) async {
+  static Future<String> _saveToDownloads(File file) => saveFileToDownloads(file);
+
+  /// Copia [file] a Descargas/healthy_tracker (Android). También la usan los
+  /// archivos de la banda de pecho de los días de banda.
+  static Future<String> saveFileToDownloads(File file, {String mime = 'application/json'}) async {
     if (!Platform.isAndroid) {
       throw UnsupportedError('Exportar a un archivo solo funciona en Android por ahora.');
     }
     final location = await _channel.invokeMethod<String>('saveToDownloads', {
       'path': file.path,
       'name': p.basename(file.path),
-      'mime': 'application/json',
+      'mime': mime,
     });
     return location ?? 'Download/healthy_tracker/${p.basename(file.path)}';
   }

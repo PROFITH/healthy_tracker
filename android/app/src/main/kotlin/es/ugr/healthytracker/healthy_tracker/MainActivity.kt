@@ -69,6 +69,16 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "healthy_tracker/strap").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "start" -> result.success(StrapRecordingService.start(applicationContext))
+                "stop" -> {
+                    StrapRecordingService.stop(applicationContext)
+                    result.success(null)
+                }
+                else -> result.notImplemented()
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "healthy_tracker/files").setMethodCallHandler { call, result ->
             when (call.method) {
                 "saveToDownloads" -> {

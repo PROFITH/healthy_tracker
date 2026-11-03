@@ -14,6 +14,9 @@ const String emaPayloadPrefix = 'ema:';
 /// Los avisos aleatorios usan ids a partir de aquí (el 0 es el recordatorio).
 const int emaNotificationIdBase = 1000;
 
+/// Payload de los recordatorios de los días de banda.
+const String strapPayload = 'strap';
+
 class NotificationService {
   static final NotificationService _instance = NotificationService._internal();
   factory NotificationService() => _instance;
@@ -206,6 +209,38 @@ class NotificationService {
   }
 
   Future<void> cancelCooperEnd() => _notificationsPlugin.cancel(cooperEndNotificationId);
+
+  /// Ids de los recordatorios de los días de banda (víspera y mañana de cada
+  /// día): de aquí hacia abajo, uno por [slot].
+  static const strapReminderIdBase = emaNotificationIdBase - 10;
+
+  /// Programa el recordatorio [slot] de los días de banda para [when].
+  Future<void> scheduleStrapReminder({
+    required int slot,
+    required DateTime when,
+    required String title,
+    required String body,
+  }) async {
+    final details = NotificationDetails(android: _emaAndroidDetails(null), iOS: _emaDarwinDetails);
+    final scheduled = tz.TZDateTime.from(when.toUtc(), tz.UTC);
+    Future<void> schedule(AndroidScheduleMode mode) => _notificationsPlugin.zonedSchedule(
+          strapReminderIdBase - slot,
+          title,
+          body,
+          scheduled,
+          details,
+          androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation: UILocalNotificationDateInterpretation.absoluteTime,
+          payload: strapPayload,
+        );
+    try {
+      await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+    } catch (_) {
+      await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+    }
+  }
+
+  Future<void> cancelStrapReminder(int slot) => _notificationsPlugin.cancel(strapReminderIdBase - slot);
 
   /// Estado de los permisos y avisos programados, para «Comprobar avisos».
   Future<NotificationDiagnostics> diagnostics() async {

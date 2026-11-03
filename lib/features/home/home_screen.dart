@@ -23,6 +23,9 @@ import '../forms/sleeping/sleeping_form_screen.dart';
 import '../settings/drive_upload_screen.dart';
 import '../settings/redcap_settings_screen.dart';
 import '../settings/study_settings_screen.dart';
+import '../strap_days/strap_day_screen.dart';
+import '../strap_days/strap_day_service.dart';
+import '../strap_days/strap_days.dart';
 import '../tutorial/tutorial_screen.dart';
 
 /// Pantalla principal: los avisos por contestar, lo registrado hoy y un botón
@@ -49,6 +52,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   BedCalibrationConfig _bed = const BedCalibrationConfig();
   bool _bedDone = true;
 
+  /// Días de banda: ajustes y sorteo (null si están desactivados).
+  StrapDaysConfig _strap = const StrapDaysConfig();
+  StrapDayPlan? _strapPlan;
+
   @override
   void initState() {
     super.initState();
@@ -58,6 +65,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _upload();
       _refreshToday();
       _refreshBed();
+      _refreshStrap();
     });
     if (widget.showTutorial) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -77,6 +85,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _upload();
       _refreshToday();
+      _refreshStrap();
     }
   }
 
@@ -112,6 +121,58 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _refreshStrap() async {
+    try {
+      final strap = await StrapDaysConfig.load();
+      final plan = strap.enabled ? await StrapDayService().ensureDrawn(_config.participantId, strap) : null;
+      if (!mounted) return;
+      setState(() {
+        _strap = strap;
+        _strapPlan = plan;
+      });
+    } catch (e) {
+      debugPrint('No se pudieron leer los días de banda: $e');
+    }
+  }
+
+  Future<void> _openStrapDays() async {
+    final plan = _strapPlan;
+    if (plan == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => StrapDayScreen(participantId: _config.participantId, plan: plan, config: _strap),
+      ),
+    );
+    await _refreshStrap();
+  }
+
+  Widget _strapCard(StrapDayPlan plan) {
+    final today = plan.strapDayOn(DateTime.now()) != null;
+    final recording = StrapSession.instance.recording;
+    final days = plan.strapDays.map((d) => strapDayLabel(d.date)).join(' y ');
+    final upcoming = plan.strapDays.any((d) => !d.date.isBefore(DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day)));
+    if (!today && !recording && !upcoming) return const SizedBox.shrink();
+    return Card(
+      key: const ValueKey('home_strap'),
+      color: today || recording ? context.tint(StrapDayScreen.color) : null,
+      child: ListTile(
+        leading: Icon(Icons.monitor_heart_outlined, color: context.accent(StrapDayScreen.color)),
+        title: Text(recording
+            ? 'Banda de pecho grabando'
+            : today
+                ? 'Hoy toca la banda de pecho'
+                : 'Días de banda: $days'),
+        subtitle: Text(recording
+            ? 'Toca para verla o terminar al acostarte'
+            : today
+                ? 'Póntela y toca aquí para conectarla'
+                : 'Te avisaremos la víspera. Toca si necesitas cambiar un día'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: _openStrapDays,
+      ),
+    );
+  }
+
   Future<void> _openBedCalibration() async {
     await Navigator.of(context).push(
       MaterialPageRoute(builder: (_) => BedCalibrationScreen(participantId: _config.participantId, config: _bed)),
@@ -144,6 +205,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (mounted) setState(() {});
     await _refreshBed();
+    await _refreshStrap();
   }
 
   Future<void> _openRedcapSettings() async {
@@ -419,6 +481,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               recallMinutes: config.ema.recallMinutes,
               onAnswered: _refreshToday,
             ),
+          if (_strap.enabled && _strapPlan != null) _strapCard(_strapPlan!),
           if (_bed.enabled && !_bedDone)
             Card(
               key: const ValueKey('home_bed'),
