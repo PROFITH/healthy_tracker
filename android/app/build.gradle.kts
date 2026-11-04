@@ -6,7 +6,9 @@ plugins {
 
 android {
     namespace = "es.ugr.healthytracker.healthy_tracker"
-    compileSdk = flutter.compileSdkVersion
+    // permission_handler_android and reactive_ble_mobile need 37 (the app still
+    // runs on the same phones: minSdk and targetSdk are unchanged).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
