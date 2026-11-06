@@ -136,12 +136,17 @@ class EmaRepository {
         'activity_description': answer.activityDescription,
         'activity_mets': answer.activityMets,
         'context': answer.context.name,
+        'ongoing': answer.ongoing ? 1 : 0,
       });
 
   /// Guarda si el participante hizo ejercicio hoy. Las sesiones de ejercicio
   /// van a `generic_activity_logs`.
-  Future<bool> answerExercise(int id, bool done, DateTime when) =>
-      _close(id, when, {'exercise_done': done ? 1 : 0});
+  Future<bool> answerExercise(int id, bool done, DateTime when, {bool? nonWearToday, int? shoesWorn}) =>
+      _close(id, when, {
+        'exercise_done': done ? 1 : 0,
+        'nonwear_today': nonWearToday == null ? null : (nonWearToday ? 1 : 0),
+        'shoes_worn': shoesWorn,
+      });
 
   /// Marca como caducados los avisos sin respuesta cuyo plazo ya pasó.
   Future<int> expireOverdue(DateTime now) async {
@@ -152,6 +157,20 @@ class EmaRepository {
       where: "status = 'scheduled' AND expires_time <= ?",
       whereArgs: [now.toIso8601String()],
     );
+  }
+
+  /// Avisos de hoy que ya han llegado y cuántos de ellos están contestados
+  /// (sin contar las pruebas), para el progreso de la pantalla principal.
+  Future<({int fired, int answered})> todayProgress(String participantId, DateTime now) async {
+    final db = await _db;
+    final dayStart = DateTime(now.year, now.month, now.day);
+    final rows = await db.rawQuery(
+      "SELECT COUNT(*) AS fired, SUM(CASE WHEN status = 'answered' THEN 1 ELSE 0 END) AS answered "
+      "FROM ema_prompts WHERE participant_id = ? AND kind != 'test' AND scheduled_time >= ? AND scheduled_time <= ?",
+      [participantId, dayStart.toIso8601String(), now.toIso8601String()],
+    );
+    final row = rows.first;
+    return (fired: (row['fired'] as num?)?.toInt() ?? 0, answered: (row['answered'] as num?)?.toInt() ?? 0);
   }
 
   /// Día del primer aviso del participante (sin contar las pruebas), o null.

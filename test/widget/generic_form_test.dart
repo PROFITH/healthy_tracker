@@ -6,7 +6,9 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:healthy_tracker/core/constants/app_config.dart';
 import 'package:healthy_tracker/core/database/database_helper.dart';
 import 'package:healthy_tracker/core/network/redcap_mock_service.dart';
+import 'package:healthy_tracker/features/compendium/quick_activities.dart';
 import 'package:healthy_tracker/features/forms/generic/generic_form_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -37,24 +39,30 @@ void main() {
       }
     }
 
-    testWidgets('elige la actividad en el compendio completo y no pide vídeo', (WidgetTester tester) async {
+    testWidgets('muestra los 8 botones, busca otra en el compendio y no pide vídeo', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(800, 2400));
       await tester.pumpWidget(const MaterialApp(home: GenericFormScreen(participantId: 'TEST_001')));
       await tester.pump();
 
       expect(find.textContaining('vídeo'), findsNothing);
-      expect(find.text('Buscar la actividad'), findsOneWidget);
+      for (final quick in QuickActivities.defaults) {
+        expect(find.byKey(ValueKey('quick_activity_${quick.activity.code}')), findsOneWidget);
+      }
+      expect(find.text('Otra actividad'), findsOneWidget);
       expect(find.text('¿Cuánto esfuerzo te supuso?'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('generic_pick_activity')));
+      await tester.tap(find.byKey(const ValueKey('quick_activity_search')));
       await pumpUntil(tester, find.byKey(const ValueKey('compendium_search')));
-      await tester.enterText(find.byKey(const ValueKey('compendium_search')), 'TRANQUILO sentado');
-      await pumpUntil(tester, find.byKey(const ValueKey('compendium_07021')));
-      await tester.tap(find.byKey(const ValueKey('compendium_07021')));
-      await pumpUntil(tester, find.text('Sentado tranquilo, en general'));
+      await tester.enterText(find.byKey(const ValueKey('compendium_search')), 'perro');
+      await pumpUntil(tester, find.byKey(const ValueKey('compendium_17165')));
+      await tester.tap(find.byKey(const ValueKey('compendium_17165')));
+      await pumpUntil(tester, find.text('Pasear al perro'));
       await tester.pump(const Duration(seconds: 1));
 
-      expect(find.text('Sentado tranquilo, en general'), findsOneWidget);
+      expect(find.text('Pasear al perro'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
+      await tester.binding.setSurfaceSize(null);
     });
   });
 

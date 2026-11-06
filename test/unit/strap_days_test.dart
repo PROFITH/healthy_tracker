@@ -119,7 +119,7 @@ void main() {
   });
 
   group('Recordatorios', () {
-    test('la víspera y la mañana de cada día, solo los que no han pasado', () {
+    test('la víspera, la mañana y al acostarse de cada día, solo los que no han pasado', () {
       final plan = StrapDayPlan(
         participantId: 'P1',
         firstDay: firstDay,
@@ -134,11 +134,13 @@ void main() {
       expect(all.map((r) => r.when), [
         DateTime(2026, 11, 4, 21),
         DateTime(2026, 11, 5, 8),
+        DateTime(2026, 11, 5, 23),
         DateTime(2026, 11, 6, 21),
         DateTime(2026, 11, 7, 8),
+        DateTime(2026, 11, 7, 23),
       ]);
       final later = StrapDayService.reminders(plan, const StrapDaysConfig(enabled: true), DateTime(2026, 11, 5, 9));
-      expect(later.map((r) => r.slot), [2, 3]);
+      expect(later.map((r) => r.slot), [2, 3, 4, 5]);
     });
 
     test('ensureDrawn sortea una vez por participante y mantiene el sorteo', () async {

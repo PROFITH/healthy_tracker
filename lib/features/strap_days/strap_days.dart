@@ -25,6 +25,9 @@ class StrapDaysConfig {
   /// Hora del recordatorio de la mañana del día de banda.
   final int morningMinute;
 
+  /// Hora del recordatorio de terminar la grabación al acostarse.
+  final int bedtimeMinute;
+
   /// Cambios que puede hacer el participante en cada día sorteado.
   final int swapsPerDay;
 
@@ -33,15 +36,24 @@ class StrapDaysConfig {
     this.days = 7,
     this.eveningMinute = 21 * 60,
     this.morningMinute = 8 * 60,
+    this.bedtimeMinute = 23 * 60,
     this.swapsPerDay = 1,
   });
 
-  StrapDaysConfig copyWith({bool? enabled, int? days, int? eveningMinute, int? morningMinute, int? swapsPerDay}) =>
+  StrapDaysConfig copyWith({
+    bool? enabled,
+    int? days,
+    int? eveningMinute,
+    int? morningMinute,
+    int? bedtimeMinute,
+    int? swapsPerDay,
+  }) =>
       StrapDaysConfig(
         enabled: enabled ?? this.enabled,
         days: days ?? this.days,
         eveningMinute: eveningMinute ?? this.eveningMinute,
         morningMinute: morningMinute ?? this.morningMinute,
+        bedtimeMinute: bedtimeMinute ?? this.bedtimeMinute,
         swapsPerDay: swapsPerDay ?? this.swapsPerDay,
       );
 
@@ -50,6 +62,7 @@ class StrapDaysConfig {
     'days': days,
     'eveningMinute': eveningMinute,
     'morningMinute': morningMinute,
+    'bedtimeMinute': bedtimeMinute,
     'swapsPerDay': swapsPerDay,
   };
 
@@ -62,6 +75,7 @@ class StrapDaysConfig {
       days: read('days', d.days),
       eveningMinute: read('eveningMinute', d.eveningMinute),
       morningMinute: read('morningMinute', d.morningMinute),
+      bedtimeMinute: read('bedtimeMinute', d.bedtimeMinute),
       swapsPerDay: read('swapsPerDay', d.swapsPerDay),
     );
   }

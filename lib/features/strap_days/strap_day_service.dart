@@ -96,9 +96,10 @@ class StrapDayService {
       final d = plan.strapDays[i].date;
       final evening = DateTime(d.year, d.month, d.day - 1, 0, config.eveningMinute);
       final morning = DateTime(d.year, d.month, d.day, 0, config.morningMinute);
+      final bedtime = DateTime(d.year, d.month, d.day, 0, config.bedtimeMinute);
       if (evening.isAfter(now)) {
         out.add((
-          slot: 2 * i,
+          slot: 3 * i,
           when: evening,
           title: 'Mañana toca la banda de pecho',
           body: 'Déjala a mano, junto al móvil. Mañana llévala desde que te levantes hasta que te acuestes.',
@@ -106,10 +107,18 @@ class StrapDayService {
       }
       if (morning.isAfter(now)) {
         out.add((
-          slot: 2 * i + 1,
+          slot: 3 * i + 1,
           when: morning,
           title: 'Hoy toca la banda de pecho',
           body: 'Humedece los electrodos, póntela y toca aquí para conectarla.',
+        ));
+      }
+      if (bedtime.isAfter(now)) {
+        out.add((
+          slot: 3 * i + 2,
+          when: bedtime,
+          title: 'Al acostarte, termina la banda',
+          body: 'Abre la app, toca «Terminar al acostarme» y quítate la banda. ¡Gracias!',
         ));
       }
     }
@@ -130,7 +139,9 @@ class StrapDayService {
 
   Future<void> _cancelAll() async {
     if (!scheduleReminders) return;
-    for (var slot = 0; slot < 4; slot++) {
+    // 3 por día de banda (víspera, mañana y al acostarse); las versiones
+    // anteriores usaban 2.
+    for (var slot = 0; slot < 6; slot++) {
       try {
         await _notifications.cancelStrapReminder(slot);
       } catch (_) {}

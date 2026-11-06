@@ -238,7 +238,18 @@ class DatabaseHelper {
       'activity_mets': 'REAL',
       'context': 'TEXT',
       'exercise_done': 'INTEGER',
+      // Cierre del día (06/11/2026): si se quitó algún dispositivo (0/1) y
+      // cuánto llevó las zapatillas con sensor (1 casi todo el día, 2 un
+      // rato, 3 no).
+      'nonwear_today': 'INTEGER',
+      'shoes_worn': 'INTEGER',
+      // Aviso aleatorio: la actividad seguía cuando contestó (el fin es la
+      // hora de la respuesta).
+      'ongoing': 'INTEGER',
     });
+    // Aviso de sueño: dispositivos que no llevaba puestos al levantarse
+    // (null: no se preguntó; vacío: los llevaba todos).
+    await addColumns('sleeping_logs', {'devices_missing': 'TEXT'});
     await addColumns('eating_logs', {'meal_type': 'TEXT'});
     await addColumns('generic_activity_logs', {
       'intensity_likert': 'INTEGER DEFAULT 0',
@@ -401,12 +412,19 @@ class DatabaseHelper {
 
   /// Actividades del participante que caen, aunque sea en parte, en el día
   /// de [day], de la primera a la última.
-  Future<List<Map<String, dynamic>>> activityLogsOn(String participantId, DateTime day) async {
+  Future<List<Map<String, dynamic>>> activityLogsOn(String participantId, DateTime day) =>
+      _logsOn('generic_activity_logs', participantId, day);
+
+  /// Periodos sin dispositivo que tocan el día de [day].
+  Future<List<Map<String, dynamic>>> nonWearLogsOn(String participantId, DateTime day) =>
+      _logsOn('non_wear_logs', participantId, day);
+
+  Future<List<Map<String, dynamic>>> _logsOn(String table, String participantId, DateTime day) async {
     final db = await instance.database;
     final dayStart = DateTime(day.year, day.month, day.day);
     final dayEnd = DateTime(day.year, day.month, day.day + 1);
     final rows = await db.query(
-      'generic_activity_logs',
+      table,
       where: 'participant_id = ?',
       whereArgs: [participantId],
       orderBy: 'start_time',

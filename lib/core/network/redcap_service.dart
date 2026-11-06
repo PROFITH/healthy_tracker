@@ -27,6 +27,11 @@ class RedCapService {
   /// que empezó la sincronización o la descarga de la configuración.
   static RedcapCheckError? lastError;
 
+  /// Campos de los registros que un proyecto con un diccionario anterior
+  /// puede no tener: si REDCap los rechaza, el envío se repite sin ellos.
+  @visibleForTesting
+  static const optionalFields = ['sleep_devices_on', 'sleep_devices_missing'];
+
   static Future<http.Response> _post(Map<String, String> body, Duration timeout) async {
     final uri = Uri.parse(_settings.url);
     final httpClient = client ?? newRedcapClient();
@@ -286,16 +291,28 @@ class RedCapService {
     if (payload.isNotEmpty) {
       try {
         debugPrint('Enviando ${payload.length} registros tabulares a REDCap...');
-        final response = await _post({
-          'content': 'record',
-          'format': 'json',
-          'type': 'flat',
-          'overwriteBehavior': 'normal',
-          'forceAutoNumber': 'false',
-          'data': jsonEncode(payload),
-          'returnContent': 'count',
-          'returnFormat': 'json',
-        }, const Duration(seconds: 45));
+        Future<http.Response> post() => _post({
+              'content': 'record',
+              'format': 'json',
+              'type': 'flat',
+              'overwriteBehavior': 'normal',
+              'forceAutoNumber': 'false',
+              'data': jsonEncode(payload),
+              'returnContent': 'count',
+              'returnFormat': 'json',
+            }, const Duration(seconds: 45));
+        final errorBefore = lastError;
+        var response = await post();
+        // Un proyecto sin los campos nuevos (diccionario anterior a la v9)
+        // rechazaría todo el envío: se reenvía sin ellos.
+        if (response.statusCode != 200 && optionalFields.any(response.body.contains)) {
+          debugPrint('REDCap no tiene ${optionalFields.join(', ')}: se envía sin ellos.');
+          for (final row in payload) {
+            optionalFields.forEach(row.remove);
+          }
+          response = await post();
+          if (response.statusCode == 200) lastError = errorBefore;
+        }
 
         debugPrint('REDCap Sync Tabular Status [${response.statusCode}]: ${response.body}');
 
@@ -503,9 +520,14 @@ class RedCapService {
       "ema_act_description": random ? (prompt.activityDescription ?? '') : '',
       "ema_act_mets": random ? (prompt.activityMets?.toString() ?? '') : '',
       "ema_context": random ? (prompt.context?.redcapCode ?? '') : '',
+      "ema_ongoing": random && prompt.ongoing != null ? (prompt.ongoing! ? "1" : "0") : '',
       "ema_exercise_done": answered && prompt.kind == EmaKind.exercise
           ? (prompt.exerciseDone == true ? "1" : "0")
           : '',
+      "ema_nonwear_today": answered && prompt.kind == EmaKind.exercise && prompt.nonWearToday != null
+          ? (prompt.nonWearToday! ? "1" : "0")
+          : '',
+      "ema_shoes": answered && prompt.kind == EmaKind.exercise ? (prompt.shoesWorn?.toString() ?? '') : '',
       "healthy_tracker_complete": "2",
     };
   }
@@ -571,7 +593,11 @@ class RedCapService {
           "sleep_onset": _formatDateTimeForRedCap(log['start_time']?.toString()),
           "sleep_wake": _formatDateTimeForRedCap(log['end_time']?.toString()),
           "sleep_quality": (log['quality_rating'] ?? "3").toString(),
-          "sleep_interruptions": (log['awakenings'] ?? 0).toString(),
+          // Desde el 06/11/2026 no se pregunta: los registros nuevos guardan -1
+          // (la columna no admite vacío) y van vacíos.
+          "sleep_interruptions": ((log['awakenings'] as num?) ?? -1) < 0 ? '' : log['awakenings'].toString(),
+          "sleep_devices_on": log['devices_missing'] == null ? '' : (log['devices_missing'] == '' ? "1" : "0"),
+          "sleep_devices_missing": log['devices_missing']?.toString() ?? '',
           "healthy_tracker_complete": "2",
         };
       case 'eating_logs':

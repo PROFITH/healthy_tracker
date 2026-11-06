@@ -12,7 +12,8 @@ Menú → **Ajustes del estudio** → **Días de banda (Polar H10)**.
 
 ## Para el participante
 
-- **Recordatorios:** solo dos por día de banda: la víspera a las 21:00 («Mañana toca la banda de pecho») y la mañana a las 08:00 («Hoy toca la banda de pecho»). No hay más avisos de la banda.
+- **Recordatorios:** tres por día de banda: la víspera a las 21:00 («Mañana toca la banda de pecho»), la mañana a las 08:00 («Hoy toca la banda de pecho») y a las 23:00 «Al acostarte, termina la banda». No hay más avisos de la banda.
+- La primera vez, la pantalla de la banda muestra un botón grande «Buscar y conectar la banda».
 - **Cambiar un día:** en la tarjeta de la pantalla principal → **Cambiar**. Cada día se puede cambiar **una vez**, por otro día del mismo tipo (laborable por laborable, fin de semana por fin de semana), a partir de mañana. La app pide el motivo y guarda el día original.
 - **El día de banda:** la tarjeta «Hoy toca la banda de pecho» abre la pantalla para conectarla (la primera vez, **Buscar la banda**; después, **Conectar mi banda**). La banda se lleva desde que se levanta hasta que se acuesta (fuera solo para ducharse) y, al acostarse, **Terminar al acostarme**.
 

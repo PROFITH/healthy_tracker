@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/database/compendium_repository.dart';
 import '../../core/theme/app_theme.dart';
-import '../compendium/compendium_picker.dart';
+import '../compendium/quick_activities.dart';
 import 'ema_prompt.dart';
 import 'ema_repository.dart';
 import 'time_range_field.dart';
@@ -22,7 +22,7 @@ class EmaPromptScreen extends StatefulWidget {
   const EmaPromptScreen({
     super.key,
     required this.promptId,
-    this.recallMinutes = 30,
+    this.recallMinutes = 15,
     this.repository,
     this.compendium,
   });
@@ -33,7 +33,6 @@ class EmaPromptScreen extends StatefulWidget {
 
 class _EmaPromptScreenState extends State<EmaPromptScreen> {
   late final EmaRepository _repository = widget.repository ?? EmaRepository();
-  late final CompendiumRepository _compendium = widget.compendium ?? CompendiumRepository();
 
   EmaPrompt? _prompt;
   bool _loading = true;
@@ -42,8 +41,13 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
   late DateTime _start;
   late DateTime _end;
   CompendiumActivity? _activity;
-  List<CompendiumActivity> _recent = [];
   EmaContext? _context;
+
+  /// «Todavía la sigo haciendo».
+  bool _ongoing = false;
+
+  /// La hora por la que se pregunta: cuando llegó el aviso.
+  late DateTime _anchor;
 
   @override
   void initState() {
@@ -51,6 +55,7 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
     final now = DateTime.now();
     _end = DateTime(now.year, now.month, now.day, now.hour, now.minute);
     _start = _end.subtract(Duration(minutes: widget.recallMinutes));
+    _anchor = _end;
     _load();
   }
 
@@ -66,41 +71,44 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
       final at = prompt.scheduledTime;
       _end = DateTime(at.year, at.month, at.day, at.hour, at.minute);
       _start = _end.subtract(Duration(minutes: widget.recallMinutes));
-    }
-    var recent = <CompendiumActivity>[];
-    if (prompt != null) {
-      try {
-        recent = await _compendium.recent(prompt.participantId, limit: 4);
-      } catch (_) {}
+      _anchor = _end;
     }
     if (!mounted) return;
     setState(() {
       _prompt = prompt;
-      _recent = recent;
       _loading = false;
     });
   }
 
-  Future<void> _pickActivity() async {
-    final picked = await pickCompendiumActivity(
-      context,
-      participantId: _prompt!.participantId,
-      title: '¿Qué estabas haciendo?',
-      repository: widget.compendium,
-    );
-    if (picked != null && mounted) setState(() => _activity = picked);
-  }
+  bool get _complete => _activity != null && _context != null;
 
-  bool get _complete => _activity != null && _context != null && _end.isAfter(_start);
+  /// La actividad debe cubrir la hora del aviso.
+  String? get _timeProblem {
+    if (_start.isAfter(_anchor)) {
+      return 'Empezaste después de las ${TimeRangeField.clock(_anchor)}: marca la actividad que hacías a esa hora.';
+    }
+    if (!_ongoing && _end.isBefore(_anchor)) {
+      return 'Terminaste antes de las ${TimeRangeField.clock(_anchor)}: marca la actividad que hacías a esa hora.';
+    }
+    if (!_ongoing && !_end.isAfter(_start)) return 'El fin debe ser posterior al inicio.';
+    return null;
+  }
 
   Future<void> _save() async {
     if (!_complete) return;
+    final problem = _timeProblem;
+    if (problem != null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(problem)));
+      return;
+    }
     setState(() => _saving = true);
+    final now = DateTime.now();
     final saved = await _repository.answerRandom(
       widget.promptId,
       EmaRandomAnswer(
         start: _start,
-        end: _end,
+        end: _ongoing ? DateTime(now.year, now.month, now.day, now.hour, now.minute) : _end,
+        ongoing: _ongoing,
         activityCode: _activity!.code,
         activityDescription: _activity!.description,
         activityMets: _activity!.mets,
@@ -108,6 +116,7 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
       ),
       DateTime.now(),
     );
+    if (saved) await QuickActivities.use(_activity!);
     if (!mounted) return;
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -159,54 +168,53 @@ class _EmaPromptScreenState extends State<EmaPromptScreen> {
     return ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        const Text(
-          '¿Qué estabas haciendo justo antes de este aviso?',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+        Text(
+          '¿Qué estabas haciendo a las ${TimeRangeField.clock(_anchor)}?',
+          key: const ValueKey('ema_question'),
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
-        if (DateTime.now().difference(prompt.scheduledTime) > const Duration(minutes: 10))
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              'El aviso llegó a las ${TimeRangeField.clock(prompt.scheduledTime)}.',
-              key: const ValueKey('ema_prompt_time'),
-              style: context.hintStyle,
-            ),
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            DateTime.now().difference(prompt.scheduledTime) > const Duration(minutes: 10)
+                ? 'Es la hora a la que llegó el aviso.'
+                : 'Justo cuando llegó el aviso.',
+            key: const ValueKey('ema_prompt_time'),
+            style: context.hintStyle,
           ),
+        ),
         const SizedBox(height: 12),
-        if (_recent.isNotEmpty && _activity == null) ...[
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final activity in _recent)
-                ActionChip(
-                  avatar: const Icon(Icons.history, size: 18),
-                  label: Text(activity.description),
-                  onPressed: () => setState(() => _activity = activity),
-                ),
-            ],
-          ),
-          const SizedBox(height: 8),
-        ],
-        Card(
-          color: _activity == null ? null : context.tint(Colors.teal),
-          child: ListTile(
-            key: const ValueKey('ema_pick_activity'),
-            leading: const Icon(Icons.search, color: Colors.teal),
-            title: Text(_activity?.description ?? 'Buscar la actividad'),
-            subtitle: Text(_activity?.heading ?? 'Compendio de actividades físicas'),
-            trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-            onTap: _pickActivity,
-          ),
+        QuickActivityPicker(
+          participantId: prompt.participantId,
+          selected: _activity,
+          onChanged: (activity) => setState(() => _activity = activity),
+          searchTitle: '¿Qué estabas haciendo?',
+          repository: widget.compendium,
         ),
-        _question('¿Desde cuándo y hasta cuándo?'),
-        TimeRangeField(
-          start: _start,
-          end: _end,
-          onChanged: (start, end) => setState(() {
-            _start = start;
-            _end = end;
-          }),
+        _question('¿Cuándo empezaste y terminaste esa actividad?'),
+        if (_ongoing)
+          TimeRangeField(
+            start: _start,
+            end: _anchor.isAfter(_start) ? _anchor : _start.add(const Duration(minutes: 1)),
+            endLabel: 'Sigo',
+            onChanged: (start, _) => setState(() => _start = start),
+          )
+        else
+          TimeRangeField(
+            start: _start,
+            end: _end,
+            onChanged: (start, end) => setState(() {
+              _start = start;
+              _end = end;
+            }),
+          ),
+        CheckboxListTile(
+          key: const ValueKey('ema_ongoing'),
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: _ongoing,
+          onChanged: (v) => setState(() => _ongoing = v ?? false),
+          title: const Text('Todavía la sigo haciendo'),
         ),
         _question('¿En qué contexto?'),
         Wrap(

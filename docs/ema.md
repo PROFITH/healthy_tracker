@@ -4,11 +4,10 @@ During the free-living days the app sends four kinds of notifications. They give
 
 | Kind | When (defaults) | Opens | Answer |
 |---|---|---|---|
-| Sleep | First unlock of the phone in the morning, at the latest 08:00 (first prompt of the day) | The sleep form | Bed and wake times, quality, awakenings |
-| Meal | 13:00 and 21:00 | The meal form | Meal type, start and end, photo, foods and amounts (BEDCA, Open Food Facts search or barcode) |
-| Exercise | 20:00 | "¿Has hecho ejercicio físico hoy?" | Yes/no; for each session: activity from the full Compendium, start and end, perceived intensity (0-10), notes |
-| Last | 23:00 | "¿Qué estabas haciendo justo antes de este aviso?" | Same as a random prompt |
-| Random | The rest of the daily total, at random between the first and the last prompt | "¿Qué estabas haciendo justo antes de este aviso?" | Activity from the full Compendium, start and end (proposed: the 30 minutes before the prompt fired), context |
+| Sleep | First unlock of the phone in the morning, at the latest 08:00 (first prompt of the day) | The sleep form | Bed and wake times, quality, whether all devices are on |
+| Meal | 15:30 and 21:30 | The meal form | Meal type, start and end; photo and foods optional |
+| Cierre del día | 22:30 (last prompt of the day) | "Cierre del día" | Exercise yes/no, and for each session: activity, start and end, perceived intensity (0-10), notes; whether any device was taken off today; with a shoe sensor, how long the shoes were worn |
+| Random | The rest of the daily total (2 with the defaults), at random between the first and the last prompt | "¿Qué estabas haciendo a las HH:MM?" (the time the prompt fired) | Activity (8 quick buttons or the full Compendium), start and end of that activity or «Todavía la sigo haciendo», context |
 
 ## Settings (in the app, not in REDCap)
 
@@ -17,26 +16,30 @@ The research team sets the prompts on the phone at the Day 0 visit: home screen 
 | Setting | Default | Notes |
 |---|---|---|
 | Prompts on | Yes | |
-| Prompts per day | 6 | Total, counting the fixed ones (sleep, meals, exercise, last). With the defaults: 5 fixed + 1 random |
+| Prompts per day | 6 | Total, counting the fixed ones (sleep, meals, cierre del día). With the defaults: 4 fixed + 2 random |
 | First prompt (sleep) | 08:00 | Latest time; on Android it fires earlier at the first unlock |
 | First prompt at unlock | Yes | Android only |
 | Unlocks count from | 05:00 | Earlier unlocks (e.g. at night) do not count |
-| Last prompt | 23:00 | A "what were you doing" prompt; end of the random window |
-| Exercise prompt | 20:00 | |
-| Meal prompts | 13:00, 21:00 | Add or remove times; each change also changes the daily total by one |
+| Last prompt | 22:30 | End of the random window |
+| Cierre del día | 22:30 | Exercise and devices of the day. When it shares the minute with the last prompt, only the cierre is sent |
+| Meal prompts | 15:30, 21:30 | Add or remove times; each change also changes the daily total by one |
 | Days with prompts | 7 | Starting the day after Day 0 |
 | Minimum gap | 45 min | Between consecutive prompts |
-| Minutes to answer (random and last) | 120 | 15 to 240, in steps of 15. Phones that still had the old default of 30 saved are moved to 120 (`EmaConfig.settingsVersion` 2); a value chosen by the team is kept |
-| Minutes to answer (sleep, meal, exercise) | 180 | From the time the prompt actually fired |
-| Proposed recall period | 30 min | The participant can adjust it |
+| Minutes to answer (random) | 60 | 15 to 240, in steps of 15 |
+| Minutes to answer (sleep, meal, cierre) | 180 | From the time the prompt actually fired |
+| Proposed recall period | 15 min | The proposed start of the activity; the participant can adjust it |
+
+Phones that still have an earlier default saved (`EmaConfig.settingsVersion` below 3) are moved to the new defaults (last prompt, meals, exercise, minutes to answer, recall period); a value chosen by the team is kept.
 
 ## Schedule
 
 - The schedule is created when the participant is onboarded (and checked at every app start). It starts the day after onboarding (the Day 0 visit) and lasts the configured number of days. Changing the settings later keeps the original first day.
 - The fixed prompts split the window from the first to the last prompt into segments. Random prompts are shared among the segments in proportion to their length, and inside each segment one prompt is drawn at random in each of equal blocks. Random prompts stay at least the minimum gap away from fixed prompts and half of it from the edges of their block, so no two prompts are closer than the minimum gap (the margin shrinks only if the blocks are too short).
 - The notification stays in the tray until the prompt is answered or its time to answer runs out: it is not dismissed by tapping it (`autoCancel` off, also for the sleep prompt posted by `MorningWatcher`), and Android removes it at the deadline (`timeoutAfter`). Answering it, or saving the matching sleep or meal form, cancels it (`EmaService.dismissNotification`). After the time to answer, prompts are marked as missed. Open prompts also appear as «Por contestar» cards on the home screen, with the prompt time and the time left.
-- The proposed recall period counts back from the time the prompt fired, not from when the screen is opened; when the prompt is opened more than 10 minutes later the screen says when it arrived («El aviso llegó a las 10:45.»).
+- A random prompt asks about one moment: «¿Qué estabas haciendo a las 17:30?», the time the prompt fired (rounded to the minute), not the time the screen is opened. The participant taps the activity and then marks when that activity started and ended; the period must include the prompt time. «Todavía la sigo haciendo» saves the end as the moment of the answer and `ema_ongoing = 1`. The same screen can later ask about any time chosen by the study (for example a mismatch between movement and heart rate on the wristband).
+- **Quick buttons**: 8 Compendium activities one tap away (Tumbado 07011, Sentado 07021, De pie 07040, Caminando 17160, Corriendo 12020, En bici 01010, Tareas de casa 05010, Gimnasio (pesas) 02052), and «Otra actividad» for the full Compendium. Every saved activity (random prompts, cierre del día, Registrar actividad) adds one use on the phone (SharedPreferences `quick_activities`); a Compendium activity without a button takes the place of the least used button once it has more uses, without moving the others.
 - Saving a sleep or meal form from the home screen also closes that day's open sleep or meal prompt.
+- The **cierre del día** also asks «¿Te has quitado hoy algún dispositivo?» (shoes not counted; non-wear records already saved that day are listed). «Sí» saves the answer and opens **Sin dispositivo** to record it. With a shoe sensor among the devices it asks «¿Has llevado hoy las zapatillas con sensor?» (Casi todo el día · Solo un rato · No). «No» to exercise no longer saves at once: the screen has a single **Guardar** once every question is answered.
 - Exercise sessions are stored as activity records (`generic_activity_logs`, `source = 'ema_exercise'`) and reach REDCap as Activity entries with `act_source = 2`. Activities already registered that day (any record of `generic_activity_logs` that overlaps the prompt's day) are listed at the top of the exercise prompt so they are not entered twice: with «Sí» no empty session opens, and the participant adds only what is missing or saves with none. `ema_exercise_done` still means whether they exercised that day. Activities registered from the home screen are chosen from the same full Compendium (`act_source = 1`); the activity form no longer has a video field.
 - iOS keeps at most 64 pending notifications per app. The app keeps up to 60 prompts scheduled and schedules the rest at later app starts.
 - When the schedule format changes (`EmaService.scheduleVersion`), prompts that have not fired yet are rebuilt.
@@ -74,7 +77,7 @@ Prompts are no longer configured in REDCap (see Settings above). The `enable_ema
 
 | Variable | Type | Content |
 |---|---|---|
-| `ema_type` | Radio | `1, Sueño` · `2, Comida` · `3, Ejercicio` · `4, Aleatorio` (also the last prompt of the day) |
+| `ema_type` | Radio | `1, Sueño` · `2, Comida` · `3, Cierre del día` (formerly Ejercicio) · `4, Aleatorio` |
 | `ema_scheduled` | Datetime | When the prompt fired (for sleep prompts on Android, the unlock time) |
 | `ema_opened` | Datetime | When the participant opened it (empty if never) |
 | `ema_answered` | Datetime | When it was answered (empty if missed) |
@@ -82,7 +85,10 @@ Prompts are no longer configured in REDCap (see Settings above). The `enable_ema
 | `ema_recall_start`, `ema_recall_end` | Datetime | Random prompts: period of the activity |
 | `ema_act_code`, `ema_act_description`, `ema_act_mets` | Text | Random prompts: Compendium activity |
 | `ema_context` | Radio | Random prompts: `1, Trabajar` · `2, Estudiar` · `3, Ocio` · `4, Desplazarme` · `5, Comer` · `6, Higiene o cuidado personal` · `7, Tareas de casa` · `8, Ejercicio o deporte` · `9, Descansar` · `10, Otro` |
-| `ema_exercise_done` | Yes/No | Exercise prompts: whether the participant exercised that day |
+| `ema_ongoing` | Yes/No | Random prompts: «Todavía la sigo haciendo» (the end is the time of the answer). New in dictionary v9 |
+| `ema_exercise_done` | Yes/No | Cierre del día: whether the participant exercised that day |
+| `ema_nonwear_today` | Yes/No | Cierre del día: whether a device (shoes not counted) was taken off that day. Empty when the study has no non-wear devices. New in dictionary v9 |
+| `ema_shoes` | Radio | Cierre del día, with a shoe sensor: `1, Casi todo el día` · `2, Solo un rato` · `3, No`. New in dictionary v9 |
 
 Activity entries (`entry_type = 2`) also carry `act_source` (`1` home screen, `2` exercise prompt); `act_video` is no longer filled. Meal entries use `meal_type` from the form; `meal_replicated` is no longer filled.
 

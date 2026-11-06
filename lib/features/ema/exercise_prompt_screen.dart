@@ -6,7 +6,10 @@ import '../../core/database/compendium_repository.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/effort_slider.dart';
+import '../../core/constants/app_config.dart';
 import '../compendium/compendium_picker.dart';
+import '../compendium/quick_activities.dart';
+import '../forms/non_wear/non_wear_form_screen.dart';
 import 'ema_prompt.dart';
 import 'ema_repository.dart';
 import 'time_range_field.dart';
@@ -16,12 +19,13 @@ class _Session {
   CompendiumActivity? activity;
   DateTime start;
   DateTime end;
-  double intensity = 5;
+  /// null: aún sin elegir.
+  double? intensity;
   final TextEditingController notes = TextEditingController();
 
   _Session(this.start, this.end);
 
-  bool get complete => activity != null && end.isAfter(start);
+  bool get complete => activity != null && intensity != null && end.isAfter(start);
 }
 
 /// Una actividad que el participante ya registró ese día.
@@ -62,6 +66,20 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
   final List<_Session> _sessions = [];
   List<_Logged> _logged = const [];
 
+  /// Configuración del participante: si se le pregunta por los dispositivos
+  /// y por las zapatillas.
+  AppStudyConfig? _config;
+  List<_Logged> _nonWear = const [];
+
+  /// ¿Te has quitado hoy algún dispositivo? (null: sin contestar).
+  bool? _removed;
+
+  /// Zapatillas con sensor: 1 casi todo el día, 2 solo un rato, 3 no.
+  int? _shoes;
+
+  bool get _asksDevices => _config != null && _config!.enableNonWear && _config!.removableDevices.isNotEmpty;
+  bool get _asksShoes => _config?.hasShoeSensor ?? false;
+
   @override
   void initState() {
     super.initState();
@@ -83,10 +101,14 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
       await _repository.markOpened(widget.promptId, now);
     }
     final logged = prompt == null ? const <_Logged>[] : await _loggedOn(prompt);
+    final config = await AppStudyConfig.loadSaved();
+    final nonWear = prompt == null ? const <_Logged>[] : await _nonWearOn(prompt);
     if (!mounted) return;
     setState(() {
       _prompt = prompt;
       _logged = logged;
+      _config = config;
+      _nonWear = nonWear;
       _loading = false;
     });
   }
@@ -109,6 +131,24 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
     }
   }
 
+  /// Periodos sin dispositivo apuntados el día del aviso.
+  Future<List<_Logged>> _nonWearOn(EmaPrompt prompt) async {
+    try {
+      final rows = await DatabaseHelper.instance.nonWearLogsOn(prompt.participantId, prompt.scheduledTime);
+      return [
+        for (final row in rows)
+          _Logged(
+            row['devices']?.toString() ?? '',
+            DateTime.parse(row['start_time'].toString()),
+            DateTime.parse(row['end_time'].toString()),
+          ),
+      ];
+    } catch (e) {
+      debugPrint('No se pudieron leer los periodos sin dispositivo: $e');
+      return const [];
+    }
+  }
+
   void _addSession() {
     final now = DateTime.now();
     final end = DateTime(now.year, now.month, now.day, now.hour);
@@ -126,14 +166,22 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
   }
 
   bool get _complete =>
-      _done == false ||
-      (_done == true && (_sessions.isNotEmpty || _logged.isNotEmpty) && _sessions.every((s) => s.complete));
+      (_done == false ||
+          (_done == true && (_sessions.isNotEmpty || _logged.isNotEmpty) && _sessions.every((s) => s.complete))) &&
+      (!_asksDevices || _removed != null) &&
+      (!_asksShoes || _shoes != null);
 
   Future<void> _save() async {
     if (!_complete) return;
     setState(() => _saving = true);
     final now = DateTime.now();
-    final saved = await _repository.answerExercise(widget.promptId, _done!, now);
+    final saved = await _repository.answerExercise(
+      widget.promptId,
+      _done!,
+      now,
+      nonWearToday: _asksDevices ? _removed : null,
+      shoesWorn: _asksShoes ? _shoes : null,
+    );
     if (saved && _done == true) {
       for (final s in _sessions) {
         await DatabaseHelper.instance.insertGenericActivityLog({
@@ -143,15 +191,24 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
           'mets': s.activity!.mets,
           'start_time': s.start.toIso8601String(),
           'end_time': s.end.toIso8601String(),
-          'intensity_likert': s.intensity.round(),
-          'borg_rpe': s.intensity.round(),
+          'intensity_likert': s.intensity!.round(),
+          'borg_rpe': s.intensity!.round(),
           'notes': s.notes.text.trim(),
           'source': 'ema_exercise',
           'is_synced': 0,
         });
+        await QuickActivities.use(s.activity!);
       }
     }
     if (!mounted) return;
+    // «Sí, y no lo he apuntado»: abre «Sin dispositivo» en su lugar.
+    if (saved && _removed == true) {
+      final config = _config!;
+      await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+        builder: (_) => NonWearFormScreen(participantId: config.participantId, availableDevices: config.removableDevices),
+      ));
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(saved
@@ -167,7 +224,7 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Ejercicio de hoy'),
+        title: const Text('Cierre del día'),
         backgroundColor: Colors.green,
         foregroundColor: Colors.white,
       ),
@@ -233,6 +290,8 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
             label: Text(_sessions.isEmpty ? 'Añadir una sesión' : 'Añadir otra sesión'),
           ),
         ],
+        if (_asksDevices) ..._devicesQuestion(),
+        if (_asksShoes) ..._shoesQuestion(),
         const SizedBox(height: 24),
         FilledButton(
           key: const ValueKey('exercise_save'),
@@ -246,6 +305,74 @@ class _ExercisePromptScreenState extends State<ExercisePromptScreen> {
       ],
     );
   }
+
+  Widget _yesNo(String yesKey, String noKey, String yes, String no, bool? value, ValueChanged<bool> onChanged) => Row(
+        children: [
+          Expanded(
+            child: ChoiceChip(
+              key: ValueKey(yesKey),
+              label: Center(child: Text(yes, textAlign: TextAlign.center)),
+              selected: value == true,
+              onSelected: (_) => onChanged(true),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: ChoiceChip(
+              key: ValueKey(noKey),
+              label: Center(child: Text(no, textAlign: TextAlign.center)),
+              selected: value == false,
+              onSelected: (_) => onChanged(false),
+            ),
+          ),
+        ],
+      );
+
+  List<Widget> _devicesQuestion() => [
+        const SizedBox(height: 28),
+        Text(
+          _nonWear.isEmpty ? '¿Te has quitado hoy algún dispositivo?' : '¿Te lo has quitado alguna otra vez hoy?',
+          style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        if (_nonWear.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Ya apuntaste: ${_nonWear.map((n) => '${n.description} ${TimeRangeField.clock(n.start)}-${TimeRangeField.clock(n.end)}').join(' · ')}',
+            style: context.hintStyle,
+          ),
+        ],
+        const SizedBox(height: 4),
+        Text('Sin contar el calzado. Un «No» también nos ayuda mucho.', style: context.hintStyle),
+        const SizedBox(height: 12),
+        _yesNo('closure_removed_yes', 'closure_removed_no', 'Sí', 'No', _removed, (v) => setState(() => _removed = v)),
+        if (_removed == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('Al guardar se abre «Sin dispositivo» para que lo apuntes.', style: context.hintStyle),
+          ),
+      ];
+
+  List<Widget> _shoesQuestion() => [
+        const SizedBox(height: 28),
+        const Text(
+          '¿Has llevado hoy las zapatillas con sensor?',
+          style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final (value, label) in const [(1, 'Casi todo el día'), (2, 'Solo un rato'), (3, 'No')])
+              ChoiceChip(
+                key: ValueKey('closure_shoes_$value'),
+                label: Text(label),
+                selected: _shoes == value,
+                onSelected: (_) => setState(() => _shoes = value),
+              ),
+          ],
+        ),
+      ];
 
   Widget _loggedCard() => Card(
         key: const ValueKey('exercise_logged'),

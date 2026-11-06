@@ -2,6 +2,8 @@
 
 import 'package:flutter/material.dart';
 
+import '../compendium/quick_activities.dart';
+
 import '../../core/database/compendium_repository.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/effort_slider.dart';
@@ -313,16 +315,12 @@ class SleepModel extends StatelessWidget {
           ),
         ),
         FormSection(
-          title: '¿Cuántas veces te despertaste durante la noche?',
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
+          title: '¿Llevas puestos todos los dispositivos?',
+          child: Wrap(
+            spacing: 8,
             children: [
-              IconButton(icon: const Icon(Icons.remove_circle_outline, size: 36), onPressed: () {}),
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
-                child: Text('1', style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold)),
-              ),
-              IconButton(icon: const Icon(Icons.add_circle_outline, size: 36), onPressed: () {}),
+              ChoiceChip(label: const Text('Sí, todos'), selected: true, onSelected: _ignore),
+              ChoiceChip(label: const Text('No, me falta alguno'), selected: false, onSelected: _ignore),
             ],
           ),
         ),
@@ -427,7 +425,7 @@ class MealModel extends StatelessWidget {
           ),
         ),
         FormSection(
-          title: '¿Qué has comido?',
+          title: '¿Qué has comido? (opcional)',
           hint: 'Busca cada alimento y di cuánto: en gramos si lo pesaste, o en medidas caseras.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -546,7 +544,7 @@ class ExercisePromptModel extends StatelessWidget {
   Widget build(BuildContext context) {
     const color = Colors.green;
     return FormModel(
-      title: 'Ejercicio de hoy',
+      title: 'Cierre del día',
       color: color,
       children: [
         if (showLogged)
@@ -638,6 +636,22 @@ class ExercisePromptModel extends StatelessWidget {
           alignment: Alignment.centerLeft,
           child: TextButton.icon(onPressed: () {}, icon: const Icon(Icons.add), label: const Text('Añadir otra sesión')),
         ),
+        const SizedBox(height: 20),
+        const Text('¿Te has quitado hoy algún dispositivo?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 4),
+        Text('Sin contar el calzado. Un «No» también nos ayuda mucho.', style: context.hintStyle),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: ChoiceChip(label: const Center(child: Text('Sí')), selected: false, onSelected: _ignore),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: ChoiceChip(label: const Center(child: Text('No')), selected: true, onSelected: _ignore),
+            ),
+          ],
+        ),
         const SizedBox(height: 24),
         _promptSaveButton(color),
       ],
@@ -652,12 +666,7 @@ class RandomPromptModel extends StatelessWidget {
 
   const RandomPromptModel({super.key, required this.now, required this.recallMinutes});
 
-  static const activity = CompendiumActivity(
-    code: '11582',
-    heading: 'Ocupación',
-    description: 'Sentado, trabajo con ordenador',
-    mets: 1.3,
-  );
+  static final activity = QuickActivities.defaults[1].activity;
 
   @override
   Widget build(BuildContext context) {
@@ -667,17 +676,27 @@ class RandomPromptModel extends StatelessWidget {
       title: 'Aviso rápido',
       color: color,
       children: [
-        const Text(
-          '¿Qué estabas haciendo justo antes de este aviso?',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
+        Text(
+          '¿Qué estabas haciendo a las ${TimeRangeField.clock(end)}?',
+          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
         ),
-        const SizedBox(height: 12),
-        _pickedActivity(context, color, activity),
-        _question('¿Desde cuándo y hasta cuándo?'),
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 12),
+          child: Text('Justo cuando llegó el aviso.', style: context.hintStyle),
+        ),
+        QuickActivityPicker(participantId: '', selected: activity, onChanged: (_) {}),
+        _question('¿Cuándo empezaste y terminaste esa actividad?'),
         TimeRangeField(
           start: end.subtract(Duration(minutes: recallMinutes)),
           end: end,
           onChanged: (_, _) {},
+        ),
+        CheckboxListTile(
+          contentPadding: EdgeInsets.zero,
+          controlAffinity: ListTileControlAffinity.leading,
+          value: false,
+          onChanged: (_) {},
+          title: const Text('Todavía la sigo haciendo'),
         ),
         _question('¿En qué contexto?'),
         Wrap(

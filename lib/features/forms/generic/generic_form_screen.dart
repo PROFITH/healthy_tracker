@@ -4,11 +4,10 @@ import 'package:flutter/material.dart';
 
 import '../../../core/database/compendium_repository.dart';
 import '../../../core/database/database_helper.dart';
-import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/effort_slider.dart';
 import '../../../core/widgets/form_section.dart';
 import '../../../core/widgets/save_button.dart';
-import '../../compendium/compendium_picker.dart';
+import '../../compendium/quick_activities.dart';
 import '../../ema/time_range_field.dart';
 
 /// «Registrar actividad»: una actividad física desde la pantalla principal.
@@ -27,16 +26,13 @@ class GenericFormScreen extends StatefulWidget {
 }
 
 class _GenericFormScreenState extends State<GenericFormScreen> {
-  late final CompendiumRepository _compendium = widget.compendium ?? CompendiumRepository();
-
   CompendiumActivity? _activity;
-  List<CompendiumActivity> _recent = const [];
 
   // Hoy, acabando ahora: el participante solo ajusta las horas.
   late DateTime _end = _roundedNow();
   late DateTime _start = _end.subtract(const Duration(minutes: 30));
 
-  double _effort = 3;
+  double? _effort;
   final TextEditingController _notesController = TextEditingController();
   bool _saving = false;
 
@@ -46,34 +42,9 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    _loadRecent();
-  }
-
-  @override
   void dispose() {
     _notesController.dispose();
     super.dispose();
-  }
-
-  Future<void> _loadRecent() async {
-    try {
-      final recent = await _compendium.recent(widget.participantId, limit: 4);
-      if (mounted) setState(() => _recent = recent);
-    } catch (e) {
-      debugPrint('Sin actividades recientes: $e');
-    }
-  }
-
-  Future<void> _pickActivity() async {
-    final picked = await pickCompendiumActivity(
-      context,
-      participantId: widget.participantId,
-      title: '¿Qué actividad hiciste?',
-      repository: widget.compendium,
-    );
-    if (picked != null && mounted) setState(() => _activity = picked);
   }
 
   Future<void> _save() async {
@@ -88,6 +59,11 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
       ).showSnackBar(const SnackBar(content: Text('La hora de fin debe ser posterior a la de inicio.')));
       return;
     }
+    final effort = _effort;
+    if (effort == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Indica cuánto esfuerzo te supuso.')));
+      return;
+    }
     setState(() => _saving = true);
     try {
       await DatabaseHelper.instance.insertGenericActivityLog({
@@ -97,11 +73,12 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
         'mets': activity.mets,
         'start_time': _start.toIso8601String(),
         'end_time': _end.toIso8601String(),
-        'intensity_likert': _effort.round(),
-        'borg_rpe': _effort.round(),
+        'intensity_likert': effort.round(),
+        'borg_rpe': effort.round(),
         'notes': _notesController.text.trim(),
         'is_synced': 0,
       });
+      await QuickActivities.use(activity);
     } catch (e) {
       if (mounted) {
         setState(() => _saving = false);
@@ -136,31 +113,13 @@ class _GenericFormScreenState extends State<GenericFormScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (_recent.isNotEmpty && _activity == null) ...[
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final activity in _recent)
-                        ActionChip(
-                          avatar: const Icon(Icons.history, size: 18),
-                          label: Text(activity.description),
-                          onPressed: () => setState(() => _activity = activity),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                ],
-                Card(
-                  color: _activity == null ? null : context.tint(color),
-                  child: ListTile(
-                    key: const ValueKey('generic_pick_activity'),
-                    leading: Icon(_activity == null ? Icons.search : Icons.check_circle, color: context.accent(color)),
-                    title: Text(_activity?.description ?? 'Buscar la actividad'),
-                    subtitle: Text(_activity?.heading ?? 'Caminar, correr, bici, limpiar, jardín...'),
-                    trailing: const Icon(Icons.arrow_forward_ios, size: 16),
-                    onTap: _pickActivity,
-                  ),
+                QuickActivityPicker(
+                  participantId: widget.participantId,
+                  selected: _activity,
+                  onChanged: (activity) => setState(() => _activity = activity),
+                  color: color,
+                  searchTitle: '¿Qué actividad hiciste?',
+                  repository: widget.compendium,
                 ),
               ],
             ),

@@ -59,16 +59,16 @@ class EmaConfig {
     this.enabled = true,
     this.totalPerDay = 6,
     this.firstMinute = 8 * 60,
-    this.lastMinute = 23 * 60,
-    this.mealMinutes = const [13 * 60, 21 * 60],
-    this.exerciseMinute = 20 * 60,
+    this.lastMinute = 22 * 60 + 30,
+    this.mealMinutes = const [15 * 60 + 30, 21 * 60 + 30],
+    this.exerciseMinute = 22 * 60 + 30,
     this.unlockDetection = true,
     this.morningWatchMinute = 5 * 60,
     this.minGapMinutes = 45,
     this.days = 7,
-    this.expiryMinutes = 120,
+    this.expiryMinutes = 60,
     this.fixedExpiryMinutes = 180,
-    this.recallMinutes = 30,
+    this.recallMinutes = 15,
   });
 
   const EmaConfig.disabled() : this(enabled: false);
@@ -145,8 +145,20 @@ class EmaConfig {
   ];
 
   /// Versión de lo guardado: la 1 no la escribía y tenía 30 minutos para
-  /// contestar por defecto.
-  static const int settingsVersion = 2;
+  /// contestar por defecto; la 2 tenía el calendario anterior a la revisión
+  /// del 06/11/2026 (comidas 13:00 y 21:00, ejercicio 20:00, último aviso
+  /// 23:00, 120 min para contestar y 30 de recuerdo).
+  static const int settingsVersion = 3;
+
+  /// Valores por defecto de la versión 2: un teléfono que los tenga guardados
+  /// sin cambiar pasa a los de ahora; lo que eligió el equipo se respeta.
+  static const _v2Defaults = (
+    lastMinute: 23 * 60,
+    mealMinutes: [13 * 60, 21 * 60],
+    exerciseMinute: 20 * 60,
+    expiryMinutes: 120,
+    recallMinutes: 30,
+  );
 
   Map<String, dynamic> toMap() => {
     'version': settingsVersion,
@@ -173,22 +185,36 @@ class EmaConfig {
     final version = read('version', 1);
     var expiry = read('expiryMinutes', d.expiryMinutes);
     if (version < 2 && expiry == 30) expiry = d.expiryMinutes;
+    var last = read('lastMinute', d.lastMinute);
+    var exercise = read('exerciseMinute', d.exerciseMinute);
+    var recall = read('recallMinutes', d.recallMinutes);
+    var meals = map['mealMinutes'] is List
+        ? [for (final m in map['mealMinutes'] as List) (m as num).toInt()]
+        : d.mealMinutes;
+    if (version < 3) {
+      const old = _v2Defaults;
+      if (last == old.lastMinute) last = d.lastMinute;
+      if (exercise == old.exerciseMinute) exercise = d.exerciseMinute;
+      if (expiry == old.expiryMinutes) expiry = d.expiryMinutes;
+      if (recall == old.recallMinutes) recall = d.recallMinutes;
+      if (meals.length == 2 && meals[0] == old.mealMinutes[0] && meals[1] == old.mealMinutes[1]) {
+        meals = d.mealMinutes;
+      }
+    }
     return EmaConfig(
       enabled: map['enabled'] as bool? ?? d.enabled,
       totalPerDay: read('totalPerDay', d.totalPerDay),
       firstMinute: read('firstMinute', d.firstMinute),
-      lastMinute: read('lastMinute', d.lastMinute),
-      mealMinutes: map['mealMinutes'] is List
-          ? [for (final m in map['mealMinutes'] as List) (m as num).toInt()]
-          : d.mealMinutes,
-      exerciseMinute: read('exerciseMinute', d.exerciseMinute),
+      lastMinute: last,
+      mealMinutes: meals,
+      exerciseMinute: exercise,
       unlockDetection: map['unlockDetection'] as bool? ?? d.unlockDetection,
       morningWatchMinute: read('morningWatchMinute', d.morningWatchMinute),
       minGapMinutes: read('minGapMinutes', d.minGapMinutes),
       days: read('days', d.days),
       expiryMinutes: expiry,
       fixedExpiryMinutes: read('fixedExpiryMinutes', d.fixedExpiryMinutes),
-      recallMinutes: read('recallMinutes', d.recallMinutes),
+      recallMinutes: recall,
     );
   }
 

@@ -7,7 +7,9 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:healthy_tracker/core/constants/app_config.dart';
 import 'package:healthy_tracker/core/database/database_helper.dart';
 import 'package:healthy_tracker/features/forms/eating/eating_form_screen.dart';
 import 'package:healthy_tracker/features/forms/non_wear/non_wear_form_screen.dart';
@@ -99,7 +101,11 @@ void main() {
       expect(find.text('¿Qué te has quitado?'), findsOneWidget);
       expect(find.text('Sentado o tumbado'), findsOneWidget);
       expect(find.text('La actividad lo exigía (ducha, piscina...)'), findsOneWidget);
-      expect(find.text('0 · Reposo, nada de esfuerzo'), findsOneWidget);
+      // Nada viene marcado y el esfuerzo solo se pregunta si se movió.
+      ChoiceChip chip(String key) => tester.widget<ChoiceChip>(find.byKey(ValueKey(key)));
+      expect(chip('non_wear_activity_Sentado / Tumbado').selected, isFalse);
+      expect(chip('non_wear_reason_Obligado por la actividad').selected, isFalse);
+      expect(find.text('¿Cuánto esfuerzo te supuso?'), findsNothing);
 
       // Sin dispositivo marcado no guarda y lo dice.
       await tester.tap(find.byKey(const ValueKey('non_wear_save')));
@@ -108,6 +114,19 @@ void main() {
 
       await tester.tap(find.byKey(const ValueKey('non_wear_device_1')));
       await tester.tap(find.byKey(const ValueKey('non_wear_activity_Deporte')));
+      await tester.pump();
+      expect(find.text('¿Cuánto esfuerzo te supuso?'), findsOneWidget);
+      expect(find.text('Toca la barra para elegir'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('non_wear_save')));
+      await tester.pump();
+      expect(find.text('Indica cuánto esfuerzo te supuso.'), findsOneWidget);
+      await tester.tap(find.byType(Slider));
+      await tester.pump();
+      expect(find.text('5 · Algo intenso'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('non_wear_save')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Marca por qué te lo quitaste.'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('non_wear_reason_Molestia')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('non_wear_save')));
@@ -120,7 +139,7 @@ void main() {
       expect(row['devices'], 'Muslo');
       expect(row['activity_type'], 'Deporte');
       expect(row['removal_reason'], 'Molestia');
-      expect(row['intensity_likert'], 0);
+      expect(row['intensity_likert'], 5); // el centro de la barra
       final end = DateTime.parse(row['end_time'] as String);
       expect(DateTime.parse(row['start_time'] as String), end.subtract(const Duration(minutes: 60)));
     });
@@ -158,6 +177,12 @@ void main() {
       expect(find.textContaining('mar 20/10) → '), findsOneWidget); // de la víspera a hoy
       expect(find.byKey(const ValueKey('sleep_phone_permission')), findsNothing);
 
+      // Sin estrellas no guarda.
+      await tester.tap(find.byKey(const ValueKey('sleep_save')));
+      await tester.pump();
+      expect(find.text('Toca las estrellas para decir qué tal has dormido.'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sleep_star_4')));
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('sleep_save')));
       await pumpUntil(tester, find.text('abrir'));
       final rows = await tester.runAsync(() async => (await DatabaseHelper.instance.database)
@@ -166,6 +191,48 @@ void main() {
       expect(DateTime.parse(rows!.single['start_time'] as String), DateTime(2026, 10, 20, 23, 42));
       expect(DateTime.parse(rows.single['end_time'] as String), DateTime(2026, 10, 21, 7, 5));
       expect(rows.single['sleep_type'], 'Sueño Nocturno');
+      expect(rows.single['quality_rating'], 4);
+      expect(rows.single['awakenings'], -1);
+    });
+
+    testWidgets('pregunta si lleva puestos los dispositivos (sin el calzado) y confirma las horas de ejemplo',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'saved_study_config': AppStudyConfig(
+          participantId: participant,
+          enableNonWear: true,
+          enableGenericActivity: true,
+          enableEating: true,
+          enableSleeping: true,
+          nonWearDevices: const ['Muñeca', 'Muslo', 'Zapatillas'],
+          assignedActivities: const [],
+          prefilledMeals: const [],
+        ).toJson(),
+      });
+      addTearDown(() => SharedPreferences.setMockInitialValues({}));
+      final now = DateTime(2026, 10, 21, 9, 30);
+      await open(
+        tester,
+        SleepingFormScreen(participantId: participant, now: () => now, phoneEvents: (_, _) async => null),
+      );
+      await pumpUntil(tester, find.byKey(const ValueKey('sleep_devices_all')));
+      await tester.tap(find.byKey(const ValueKey('sleep_star_3')));
+      await tester.tap(find.byKey(const ValueKey('sleep_devices_missing')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('sleep_missing_Zapatillas')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('sleep_missing_Muslo')));
+      await tester.pump();
+
+      // Las 23:00-07:00 no salen del móvil: pregunta antes de guardarlas.
+      await tester.tap(find.byKey(const ValueKey('sleep_save')));
+      await tester.pumpAndSettle();
+      expect(find.text('¿Son tus horas?'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('sleep_example_ok')));
+      await pumpUntil(tester, find.text('abrir'));
+      final rows = await tester.runAsync(() async => (await DatabaseHelper.instance.database)
+          .query('sleeping_logs', where: 'participant_id = ?', whereArgs: [participant]));
+      expect(rows!.single['devices_missing'], 'Muslo');
+      expect(rows.single['quality_rating'], 3);
     });
 
     testWidgets('sin permiso de uso pide el permiso y propone las horas estándar', (tester) async {
@@ -263,12 +330,20 @@ void main() {
       expect(foods[1]['unit'], 'plato');
     });
 
-    testWidgets('sin foto no guarda y lo dice', (tester) async {
+    testWidgets('sin foto ni alimentos pregunta y guarda la hora y el tipo', (tester) async {
       await open(tester, const EatingFormScreen(participantId: participant));
       await pumpUntil(tester, find.byKey(const ValueKey('food_search')));
       await tester.tap(find.byKey(const ValueKey('meal_save')));
-      await tester.pump();
-      expect(find.textContaining('Falta la foto del plato'), findsOneWidget);
+      await pumpUntil(tester, find.text('¿Guardar sin foto?'));
+      expect(find.text('¿Guardar sin foto?'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const ValueKey('meal_no_photo_ok')));
+      await pumpUntil(tester, find.text('abrir'));
+      final rows = await tester.runAsync(() async => (await DatabaseHelper.instance.database)
+          .query('eating_logs', where: 'participant_id = ?', whereArgs: [participant]));
+      expect(rows, hasLength(1));
+      expect(rows!.single['image_path'], '');
+      expect(rows.single['foods_json'], '[]');
     });
   });
 }

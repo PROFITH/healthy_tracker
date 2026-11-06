@@ -8,7 +8,8 @@ import '../theme/app_theme.dart';
 /// valor. Lo usan el registro de actividad, el de retirada del dispositivo y
 /// las sesiones del aviso de ejercicio.
 class EffortSlider extends StatelessWidget {
-  final double value;
+  /// null: aún sin elegir (la barra sale en gris y hay que tocarla).
+  final double? value;
   final Color color;
   final ValueChanged<double>? onChanged;
 
@@ -35,19 +36,23 @@ class EffortSlider extends StatelessWidget {
       child: Column(
         children: [
           Text(
-            label(value.round()),
+            value == null ? 'Toca la barra para elegir' : label(value!.round()),
             key: const ValueKey('effort_label'),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: accent),
           ),
           Slider(
-            value: value,
+            value: value ?? 5,
             min: 0,
             max: 10,
             divisions: 10,
-            label: value.round().toString(),
-            activeColor: accent,
+            label: (value ?? 5).round().toString(),
+            activeColor: value == null ? Theme.of(context).disabledColor : accent,
+            inactiveColor: value == null ? Theme.of(context).disabledColor.withValues(alpha: 0.2) : null,
             onChanged: onChanged,
+            // Sin elegir, la barra está en el 5: tocar ahí no cambia el valor y
+            // el Slider no avisaría, así que el primer toque cuenta.
+            onChangeStart: value == null && onChanged != null ? onChanged : null,
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,

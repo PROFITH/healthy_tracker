@@ -47,10 +47,14 @@ class _NonWearFormScreenState extends State<NonWearFormScreen> {
   late DateTime _end = _roundedNow();
   late DateTime _start = _end.subtract(const Duration(minutes: 60));
 
-  String _activityType = NonWearFormScreen.activityTypes.keys.first;
+  // Nada marcado de antemano: lo elige el participante (06/11/2026).
+  String? _activityType;
   final TextEditingController _activityNotesController = TextEditingController();
-  double _effort = 0;
-  String _reason = NonWearFormScreen.reasons.keys.first;
+  double? _effort;
+  String? _reason;
+
+  /// Sentado o tumbado no tiene esfuerzo que preguntar: cuenta como 0.
+  bool get _sitting => _activityType == NonWearFormScreen.activityTypes.keys.first;
   final TextEditingController _notesController = TextEditingController();
   bool _saving = false;
 
@@ -73,7 +77,9 @@ class _NonWearFormScreenState extends State<NonWearFormScreen> {
     super.dispose();
   }
 
-  void _say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  void _say(String text) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _save() async {
     if (_selectedDevices.isEmpty) {
@@ -82,6 +88,18 @@ class _NonWearFormScreenState extends State<NonWearFormScreen> {
     }
     if (!_end.isAfter(_start)) {
       _say('La hora de fin debe ser posterior a la de inicio.');
+      return;
+    }
+    if (_activityType == null) {
+      _say('Marca qué hiciste mientras tanto.');
+      return;
+    }
+    if (!_sitting && _effort == null) {
+      _say('Indica cuánto esfuerzo te supuso.');
+      return;
+    }
+    if (_reason == null) {
+      _say('Marca por qué te lo quitaste.');
       return;
     }
     setState(() => _saving = true);
@@ -94,7 +112,7 @@ class _NonWearFormScreenState extends State<NonWearFormScreen> {
         'activity_category': _activityType,
         'activity_type': _activityType,
         'other_activity_desc': _activityNotesController.text.trim(),
-        'intensity_likert': _effort.round(),
+        'intensity_likert': _sitting ? 0 : _effort!.round(),
         'removal_reason': _reason,
         'notes': _notesController.text.trim(),
         'is_synced': 0,
@@ -200,10 +218,11 @@ class _NonWearFormScreenState extends State<NonWearFormScreen> {
               ],
             ),
           ),
-          FormSection(
-            title: '¿Cuánto esfuerzo te supuso?',
-            child: EffortSlider(value: _effort, color: color, onChanged: (v) => setState(() => _effort = v)),
-          ),
+          if (_activityType != null && !_sitting)
+            FormSection(
+              title: '¿Cuánto esfuerzo te supuso?',
+              child: EffortSlider(value: _effort, color: color, onChanged: (v) => setState(() => _effort = v)),
+            ),
           FormSection(
             title: '¿Por qué te lo quitaste?',
             child: Wrap(
