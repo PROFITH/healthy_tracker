@@ -242,6 +242,9 @@ void main() {
         SleepingFormScreen(participantId: participant, now: () => now, phoneEvents: (_, _) async => null),
       );
       await pumpUntil(tester, find.byKey(const ValueKey('sleep_phone_permission')));
+      // Android 13+: cómo desbloquear los «ajustes restringidos» de un APK.
+      expect(find.byKey(const ValueKey('sleep_restricted_help')), findsOneWidget);
+      expect(find.byKey(const ValueKey('sleep_app_details')), findsOneWidget);
       expect(find.text('Me acosté  23:00'), findsOneWidget);
       expect(find.text('Me desperté  07:00'), findsOneWidget);
     });

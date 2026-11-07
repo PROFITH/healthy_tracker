@@ -354,6 +354,23 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
                 label: const Text('Dar permiso'),
               ),
             ),
+            // Android 13+ bloquea este permiso a las apps instaladas desde un APK.
+            const Text(
+              '¿El interruptor sale gris («ajustes restringidos»)? Intenta activarlo una vez, abre la ficha de '
+              'la app, toca ⋮ arriba a la derecha y elige «Permitir ajustes restringidos». Después vuelve a '
+              '«Dar permiso».',
+              key: ValueKey('sleep_restricted_help'),
+              style: TextStyle(fontSize: 13),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const ValueKey('sleep_app_details'),
+                onPressed: PhoneUse.openAppDetails,
+                icon: const Icon(Icons.more_vert),
+                label: const Text('Abrir la ficha de la app'),
+              ),
+            ),
           ],
         ),
       ),

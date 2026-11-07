@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sleep**: the number of awakenings is no longer asked (`sleep_interruptions` empty); at night, «¿Llevas puestos todos los dispositivos?» (`sleep_devices_on`, `sleep_devices_missing`); untouched standard times ask «¿Son tus horas?».
 - **Meals**: photo and foods optional; saving without a photo asks once.
 - **Home screen**: «Día N de D · hoy X de Y avisos contestados», and thanks on the last day.
+- **Sleep, usage access**: the card explains Android 13's «ajustes restringidos» (grey switch for apps installed from an APK) and opens the app's settings page to allow them.
 - **Strap days**: a third reminder at 23:00 («Al acostarte, termina la banda») and a big «Buscar y conectar la banda» button the first time.
 - New REDCap fields (RUN4HEALTH dictionary v9): `ema_ongoing`, `ema_nonwear_today`, `ema_shoes`, `sleep_devices_on`, `sleep_devices_missing`. A project without the two sleep fields still receives the records: the sync sends them again without those fields.
 

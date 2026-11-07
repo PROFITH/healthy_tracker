@@ -51,6 +51,10 @@ class MainActivity : FlutterActivity() {
                         PhoneUse.openSettings(this@MainActivity)
                         result.success(null)
                     }
+                    "openAppDetails" -> {
+                        PhoneUse.openAppDetails(this@MainActivity)
+                        result.success(null)
+                    }
                     "phoneEvents" -> {
                         val from = call.argument<Number>("from")!!.toLong()
                         val to = call.argument<Number>("to")!!.toLong()
