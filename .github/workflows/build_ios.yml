@@ -1,11 +1,26 @@
 name: Build iOS IPA (Unsigned)
 
+# Builds an unsigned healthy_tracker_<version>.ipa on a GitHub Mac. It is
+# signed when installing it (e.g. with Sideloadly and an Apple ID).
+# By hand: keeps the .ipa as an artifact of the run for 30 days and, if a tag
+# is typed, also attaches it to the GitHub release of that tag. On a tag v*:
+# attaches it to that release (next to the Android APK).
+# No REDCap URL or token is built in: the connection is set on each phone.
 on:
-  workflow_dispatch: # Allows manual triggering of the workflow from the GitHub Actions tab
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the release to attach the .ipa to (e.g. v1.0.0); empty = artifact only'
+        required: false
+
+permissions:
+  contents: write
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - name: Download repository
         uses: actions/checkout@v4
@@ -22,24 +37,36 @@ jobs:
           channel: 'stable'
           cache: true
 
+      - name: Version from pubspec.yaml
+        id: version
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Build iOS with REDCap Environment Variables
-        env:
-          REDCAP_URL: ${{ secrets.REDCAP_URL }}
-          REDCAP_TOKEN: ${{ secrets.REDCAP_TOKEN }}
-        run: flutter build ios --release --no-codesign --dart-define=REDCAP_URL="$REDCAP_URL" --dart-define=REDCAP_TOKEN="$REDCAP_TOKEN"
+      - name: Build iOS (unsigned)
+        run: flutter build ios --release --no-codesign
 
       - name: Package as .ipa
         run: |
           mkdir -p Payload
           cp -r build/ios/iphoneos/Runner.app Payload/
-          zip -r healthy_tracker.ipa Payload/
+          zip -qr "healthy_tracker_${{ steps.version.outputs.version }}.ipa" Payload/
 
       - name: Upload IPA file
         uses: actions/upload-artifact@v4
         with:
-          name: healthy_tracker-ipa
-          path: healthy_tracker.ipa
-          retention-days: 5
+          name: healthy_tracker_${{ steps.version.outputs.version }}_ios
+          path: healthy_tracker_*.ipa
+          retention-days: 30
+
+      - name: Attach to the release
+        if: github.event_name == 'push' || github.event.inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: healthy_tracker ${{ github.event.inputs.tag || github.ref_name }}
+          files: healthy_tracker_*.ipa
