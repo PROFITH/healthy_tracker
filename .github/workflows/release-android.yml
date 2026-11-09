@@ -1,0 +1,64 @@
+name: Android APK and release
+
+# On a pull request: runs the tests and builds the release APK, kept as an
+# artifact of the run. On a tag v* (or by hand, typing the tag): also attaches
+# healthy_tracker_<version>.apk to the GitHub release of that tag.
+# The APK is signed with the debug key of the runner: a phone that has an APK
+# built on another computer has to uninstall it before installing this one.
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag of the release (e.g. v1.0.0); created on this commit if it does not exist'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Version from pubspec.yaml
+        id: version
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - name: Name the APK
+        run: cp build/app/outputs/flutter-apk/app-release.apk "healthy_tracker_${{ steps.version.outputs.version }}.apk"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: healthy_tracker_${{ steps.version.outputs.version }}_android
+          path: healthy_tracker_*.apk
+          retention-days: 30
+
+      - name: Attach to the release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: healthy_tracker ${{ github.event.inputs.tag || github.ref_name }}
+          body: Android APK. On the phone, allow installing from this source; then, in the app's settings, «Permitir ajustes restringidos» before turning on the usage data for sleep.
+          files: healthy_tracker_*.apk
