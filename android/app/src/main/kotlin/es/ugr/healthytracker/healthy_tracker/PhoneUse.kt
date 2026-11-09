@@ -43,6 +43,19 @@ object PhoneUse {
     }
 
     /**
+     * Abre la ficha de la app en Ajustes. En Android 13 o posterior, con la app
+     * instalada desde un APK, «Acceso a datos de uso» sale gris («ajustes
+     * restringidos») hasta que se elige ⋮ → «Permitir ajustes restringidos» aquí.
+     */
+    fun openAppDetails(context: Context) {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                .setData(Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    /**
      * Eventos entre [from] y [to] (ms) como pares [hora en ms, tipo], con tipo
      * "on" (pantalla encendida), "off" (apagada), "unlock" (desbloqueo) o
      * "lock" (bloqueo). Vacío sin permiso o antes de Android 9.

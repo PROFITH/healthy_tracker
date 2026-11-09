@@ -308,11 +308,21 @@ class _StrapDayScreenState extends State<StrapDayScreen> {
             icon: const Icon(Icons.bluetooth_connected),
             label: Text('Conectar ${_remembered!.name.isEmpty ? 'mi banda' : _remembered!.name}'),
           ),
-        TextButton(
-          key: const ValueKey('strap_scan'),
-          onPressed: _startScan,
-          child: Text(_remembered == null ? 'Buscar la banda' : 'Buscar otra banda'),
-        ),
+        // La primera vez, buscar la banda es la acción principal del día.
+        if (_remembered == null)
+          FilledButton.icon(
+            key: const ValueKey('strap_scan'),
+            onPressed: _startScan,
+            style: FilledButton.styleFrom(padding: const EdgeInsets.symmetric(vertical: 16)),
+            icon: const Icon(Icons.bluetooth_searching),
+            label: const Text('Buscar y conectar la banda'),
+          )
+        else
+          TextButton(
+            key: const ValueKey('strap_scan'),
+            onPressed: _startScan,
+            child: const Text('Buscar otra banda'),
+          ),
         if (_scan != null && devices.isEmpty)
           const ListTile(leading: CircularProgressIndicator(), title: Text('Buscando…')),
         for (final d in devices)

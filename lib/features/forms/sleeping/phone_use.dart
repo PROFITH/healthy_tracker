@@ -36,6 +36,9 @@ class PhoneUse {
 
   static Future<void> openSettings() => _call<void>('openUsageAccess');
 
+  /// Ficha de la app en Ajustes, para «Permitir ajustes restringidos» (Android 13+).
+  static Future<void> openAppDetails() => _call<void>('openAppDetails');
+
   static Future<List<PhoneEvent>> events(DateTime from, DateTime to) async {
     final raw = await _call<List<Object?>>('phoneEvents', {
       'from': from.millisecondsSinceEpoch,

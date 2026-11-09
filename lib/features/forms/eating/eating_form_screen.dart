@@ -365,12 +365,11 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
   // ---------------------------------------------------------------------------
 
   void _saveEatingLog() async {
+    // Lo imprescindible es cuándo comió y qué comida fue (06/11/2026): los
+    // alimentos son opcionales y la foto se pide, pero sin ella también se
+    // guarda (si ya empezó a comer, mejor la hora que nada).
     String? problem;
-    if (_imageFile == null) {
-      problem = 'Falta la foto del plato (hazla o elígela de la galería).';
-    } else if (_items.isEmpty) {
-      problem = 'Añade al menos un alimento (si no lo encuentras, escríbelo y añádelo tal cual).';
-    } else if (!_end.isAfter(_start)) {
+    if (!_end.isAfter(_start)) {
       problem = 'La hora de fin debe ser posterior a la de inicio.';
     }
     if (problem != null) {
@@ -378,11 +377,35 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
       return;
     }
 
+    if (_imageFile == null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('¿Guardar sin foto?'),
+          content: const Text('La foto nos ayuda mucho. Si ya no puedes hacerla, guarda igualmente: la hora es lo más importante.'),
+          actions: [
+            TextButton(
+              key: const ValueKey('meal_no_photo_back'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Hacer la foto'),
+            ),
+            FilledButton(
+              key: const ValueKey('meal_no_photo_ok'),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Guardar sin foto'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
     setState(() => _isSaving = true);
 
     // La foto se queda en la carpeta de la app: en la caché el sistema
     // puede borrarla antes de que llegue a REDCap.
-    final photo = await AppFiles.keepMealPhoto(_imageFile!);
+    final image = _imageFile;
+    final photo = image == null ? null : await AppFiles.keepMealPhoto(image);
 
     final logData = {
       'participant_id': widget.participantId,
@@ -392,7 +415,8 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
       'start_time': _start.toIso8601String(),
       'end_time': _end.toIso8601String(),
       'foods_json': jsonEncode([for (final i in _items) i.toJson()]),
-      'image_path': photo.path,
+      // La columna no admite NULL: sin foto queda vacía (como en las exportaciones).
+      'image_path': photo?.path ?? '',
       'notes': _notesController.text.trim(),
       'is_synced': 0,
     };
@@ -534,8 +558,8 @@ class _EatingFormScreenState extends State<EatingFormScreen> {
     final added = _items.map((i) => i.key).toSet();
     final recents = _recents.where((r) => !added.contains(r.key)).toList();
     return FormSection(
-      title: '¿Qué has comido?',
-      hint: 'Busca cada alimento y di cuánto: en gramos si lo pesaste, o en medidas caseras.',
+      title: '¿Qué has comido? (opcional)',
+      hint: 'Si tienes un momento, busca cada alimento y di cuánto: en gramos si lo pesaste, o en medidas caseras.',
       child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

@@ -8,8 +8,9 @@ enum EmaKind {
   /// Aviso de la tarde: abre el registro de comida.
   meal('2', 'Registro de comida'),
 
-  /// Aviso de la noche: ¿has hecho ejercicio hoy?
-  exercise('3', 'Ejercicio de hoy'),
+  /// Aviso de la noche, el cierre del día: ¿has hecho ejercicio hoy? ¿te has
+  /// quitado algún dispositivo?
+  exercise('3', 'Cierre del día'),
 
   /// Aviso al azar: qué estabas haciendo justo antes.
   random('4', 'Aviso rápido'),
@@ -71,6 +72,9 @@ class EmaRandomAnswer {
   final double? activityMets;
   final EmaContext context;
 
+  /// «Todavía la sigo haciendo»: el fin es cuando contestó.
+  final bool ongoing;
+
   const EmaRandomAnswer({
     required this.start,
     required this.end,
@@ -78,6 +82,7 @@ class EmaRandomAnswer {
     required this.activityDescription,
     required this.activityMets,
     required this.context,
+    this.ongoing = false,
   });
 }
 
@@ -99,6 +104,16 @@ class EmaPrompt {
 
   /// Solo en los avisos de ejercicio: si contestó que hizo ejercicio.
   final bool? exerciseDone;
+
+  /// Solo en el cierre del día: si se quitó algún dispositivo ese día.
+  final bool? nonWearToday;
+
+  /// Solo en el cierre del día, si tiene zapatillas con sensor: 1 casi todo
+  /// el día, 2 solo un rato, 3 no las llevó.
+  final int? shoesWorn;
+
+  /// Solo en los aleatorios: la actividad seguía cuando contestó.
+  final bool? ongoing;
   final bool isSynced;
 
   const EmaPrompt({
@@ -117,6 +132,9 @@ class EmaPrompt {
     this.activityMets,
     this.context,
     this.exerciseDone,
+    this.nonWearToday,
+    this.shoesWorn,
+    this.ongoing,
     this.isSynced = false,
   });
 
@@ -142,6 +160,9 @@ class EmaPrompt {
         'activity_mets': activityMets,
         'context': context?.name,
         'exercise_done': exerciseDone == null ? null : (exerciseDone! ? 1 : 0),
+        'nonwear_today': nonWearToday == null ? null : (nonWearToday! ? 1 : 0),
+        'shoes_worn': shoesWorn,
+        'ongoing': ongoing == null ? null : (ongoing! ? 1 : 0),
         'is_synced': isSynced ? 1 : 0,
       };
 
@@ -169,6 +190,9 @@ class EmaPrompt {
       activityMets: (row['activity_mets'] as num?)?.toDouble(),
       context: EmaContext.fromName(row['context']?.toString()),
       exerciseDone: exercise == null ? null : exercise == 1,
+      nonWearToday: row['nonwear_today'] == null ? null : row['nonwear_today'] == 1,
+      shoesWorn: (row['shoes_worn'] as num?)?.toInt(),
+      ongoing: row['ongoing'] == null ? null : row['ongoing'] == 1,
       isSynced: row['is_synced'] == 1,
     );
   }

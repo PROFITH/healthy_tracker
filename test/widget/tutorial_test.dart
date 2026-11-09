@@ -104,17 +104,16 @@ void main() {
     expectTexts([
       'Los avisos del móvil',
       '08:00 · ¿Qué tal has dormido?',
-      '13:00 · Registro de comida',
-      '21:00 · Registro de comida',
-      '20:00 · ¿Has hecho ejercicio hoy?',
-      '23:00 · ¿Qué estabas haciendo?',
-      '1 aviso a una hora al azar',
+      '15:30 · Registro de comida',
+      '21:30 · Registro de comida',
+      '22:30 · Cierre del día',
+      '2 avisos a horas al azar',
       'Por contestar: ¿Qué estabas haciendo?',
-      'Aviso de las 11:55 · te quedan 1 h 55 min',
+      'Aviso de las 11:55 · te quedan 55 min',
     ]);
     expect(find.textContaining('durante 7 días'), findsOneWidget);
     expect(find.textContaining('6 veces al día'), findsOneWidget);
-    expect(find.textContaining('Tienes 2 horas para contestar «¿Qué estabas haciendo?» y 3 horas'), findsOneWidget);
+    expect(find.textContaining('Tienes 1 hora para contestar «¿Qué estabas haciendo?» y 3 horas'), findsOneWidget);
     expect(find.text('Si se te pasa alguno, no pasa nada: contesta el siguiente cuando llegue.'), findsOneWidget);
     expect(find.byType(PendingPromptCard), findsOneWidget);
     expect(find.text('Anterior'), findsNothing);
@@ -125,32 +124,39 @@ void main() {
     await next(tester);
     expectTexts([
       'Contestar «¿Qué estabas haciendo?»',
-      '¿Qué estabas haciendo justo antes de este aviso?',
-      '¿Desde cuándo y hasta cuándo?',
+      '¿Qué estabas haciendo a las 10:45?',
+      'Justo cuando llegó el aviso.',
+      'Tumbado',
+      'Gimnasio (pesas)',
+      'Otra actividad',
+      '¿Cuándo empezaste y terminaste esa actividad?',
+      'Todavía la sigo haciendo',
       '¿En qué contexto?',
-      'Inicio  10:15',
+      'Inicio  10:30',
       'Fin  10:45',
       'Trabajar',
     ]);
-    expect(find.textContaining('te propone los 30 minutos anteriores'), findsOneWidget);
+    expect(find.textContaining('te propone los 15 minutos anteriores'), findsOneWidget);
+    expect(find.textContaining('«Todavía la sigo haciendo»'), findsOneWidget);
     // El ejemplo no se puede tocar: no abre el reloj.
-    await tester.tap(find.text('Inicio  10:15'), warnIfMissed: false);
+    await tester.tap(find.text('Inicio  10:30'), warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(find.byType(TimePickerDialog), findsNothing);
 
-    // Aviso de ejercicio de la noche, con lo ya registrado ese día
+    // Cierre del día, con el ejercicio ya registrado ese día y los dispositivos
     await next(tester);
     expectTexts([
-      'Contestar «¿Has hecho ejercicio hoy?»',
-      'Ejercicio de hoy',
+      'Contestar el cierre del día',
+      'Cierre del día',
       'Ya has registrado hoy',
       'Trotar, en general, ritmo propio',
       '07:30-08:15',
       '¿Has hecho ejercicio físico hoy?',
       'Sesión 1',
       'Añadir otra sesión',
+      '¿Te has quitado hoy algún dispositivo?',
     ]);
-    expect(find.textContaining('Llega cada día a las 20:00'), findsOneWidget);
+    expect(find.textContaining('Llega cada día a las 22:30'), findsOneWidget);
 
     // Los cuatro formularios, tal como son ahora: preguntas cortas, opciones a un toque y «Guardar»
     await next(tester);
@@ -189,7 +195,7 @@ void main() {
       '¿Noche o siesta?',
       '¿A qué hora te acostaste y te despertaste?',
       '¿Qué tal has dormido?',
-      '¿Cuántas veces te despertaste durante la noche?',
+      '¿Llevas puestos todos los dispositivos?',
       'Sueño nocturno',
       'Me acosté  23:30',
       'Me desperté  07:15',
@@ -201,7 +207,7 @@ void main() {
     expectTexts([
       'Foto del plato',
       '¿Qué comida y cuándo?',
-      '¿Qué has comido?',
+      '¿Qué has comido? (opcional)',
       'Algo más (opcional)',
       'Foto hecha a las 14:05: se usa como hora de inicio.',
       'Empecé  14:05',
@@ -230,15 +236,15 @@ void main() {
     const ema = EmaConfig(firstMinute: 9 * 60, mealMinutes: [14 * 60], totalPerDay: 7, expiryMinutes: 20, recallMinutes: 60);
     await open(tester, studyConfig(ema: ema, nonWear: false, activity: false, meal: false));
 
-    expectTexts(['09:00 · ¿Qué tal has dormido?', '14:00 · Registro de comida', '3 avisos a horas al azar']);
+    expectTexts(['09:00 · ¿Qué tal has dormido?', '14:00 · Registro de comida', '4 avisos a horas al azar']);
     expect(find.textContaining('Tienes 20 minutos'), findsOneWidget);
     expect(find.text('Aviso de las 11:55 · te quedan 15 min'), findsOneWidget);
 
     await next(tester);
     expectTexts(['Inicio  09:45', 'Fin  10:45']);
-    expect(find.textContaining('3 veces al día a horas al azar y la última a las 23:00'), findsOneWidget);
+    expect(find.textContaining('Llega 4 veces al día a horas al azar y pregunta'), findsOneWidget);
     await next(tester);
-    expect(find.text('Ejercicio de hoy'), findsOneWidget);
+    expect(find.text('Cierre del día'), findsOneWidget);
     // Sin «Registrar actividad», el aviso no tiene nada registrado que enseñar.
     expect(find.text('Ya has registrado hoy'), findsNothing);
     await next(tester);

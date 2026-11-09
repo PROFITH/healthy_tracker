@@ -58,4 +58,5 @@ Menu → **Tema claro u oscuro**: **Como el teléfono** (default), **Claro** or 
 2. Type the participant code. Connect Google Drive (scan the study QR code) and/or REDCap, and start.
 3. Go through the tutorial with the participant: the prompts, each form, and that they can register anything at any time from the home screen.
 4. Menu → **Ajustes del estudio** → **Comprobar avisos**: allow notifications and exact alarms, run the test prompt. On Android, open the sleep form once and allow **Acceso a datos de uso**, so bed and wake times are proposed from the phone ([forms.md](forms.md#sleep)).
+   - On Android 13 or later, with the app installed from an APK, the switch is grey («Controlado por ajustes restringidos»). Tap it once, then **Ajustes → Aplicaciones → healthy_tracker → ⋮ → Permitir ajustes restringidos** (the card's **Abrir la ficha de la app** goes there; the phone asks for its PIN or fingerprint), and go back to **Dar permiso**. Installing with `adb install` or from a store avoids the restriction.
 5. Register something with them (a meal, for example) and check that ⟳ sends it, or that the file appears in the Drive folder.

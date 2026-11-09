@@ -154,6 +154,44 @@ void main() {
     expect((await RedCapService.pendingCounts())['sleeping'], 0);
   });
 
+  test('un proyecto sin los campos nuevos del sueño recibe el resto: se reenvía sin ellos', () async {
+    final settings = RedcapSettings(fallbackToken: '');
+    await settings.save(url: 'https://redcap.ejemplo.es/api/', token: token, configEvent: '', recordsEvent: '');
+    RedcapSettings.instance = settings;
+    await DatabaseHelper.instance.insertSleepingLog({
+      'participant_id': 'P1',
+      'sleep_type': 'Sueño Nocturno',
+      'start_time': '2026-11-05T23:30:00.000',
+      'end_time': '2026-11-06T07:15:00.000',
+      'quality_rating': 4,
+      'awakenings': -1,
+      'devices_missing': 'Muslo',
+    });
+    final sent = <List<Map<String, dynamic>>>[];
+    RedCapService.client = MockClient((request) async {
+      final data = request.bodyFields['data'];
+      if (data != null) {
+        final rows = (jsonDecode(data) as List).cast<Map<String, dynamic>>();
+        sent.add(rows);
+        if (rows.any((r) => r.containsKey('sleep_devices_on'))) {
+          return http.Response(
+              '{"error":"The following fields were not found in the project as real data fields: sleep_devices_on, sleep_devices_missing"}',
+              400);
+        }
+      }
+      return accept(request);
+    });
+
+    expect((await RedCapService.syncAllData('P1'))['sleeping'], 1);
+    expect(sent, hasLength(2));
+    expect(sent.first.single['sleep_devices_on'], '0');
+    expect(sent.first.single['sleep_devices_missing'], 'Muslo');
+    expect(sent.first.single['sleep_interruptions'], '');
+    expect(sent.last.single.containsKey('sleep_devices_on'), isFalse);
+    expect(RedCapService.lastError, isNull);
+    expect((await RedCapService.pendingCounts())['sleeping'], 0);
+  });
+
   test('proyecto longitudinal: cada fila y cada archivo llevan su evento', () async {
     final settings = RedcapSettings(fallbackToken: '');
     await settings.save(

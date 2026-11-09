@@ -92,7 +92,7 @@ class _EmaSettingsScreenState extends State<EmaSettingsScreen> {
     final label = {
       FixedPromptKind.sleep: 'sueño',
       FixedPromptKind.meal: 'comida',
-      FixedPromptKind.exercise: 'ejercicio',
+      FixedPromptKind.exercise: 'cierre del día',
       FixedPromptKind.last: 'último',
     };
     final parts = [for (final e in fixed) '${EmaConfig.formatClock(e.key)} ${label[e.value]}'];

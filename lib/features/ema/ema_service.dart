@@ -29,7 +29,7 @@ class EmaService {
 
   /// Sube este número cuando cambie la forma del calendario: los avisos que
   /// aún no han saltado se rehacen con la versión nueva.
-  static const int scheduleVersion = 4;
+  static const int scheduleVersion = 5;
   static const String _versionKey = 'ema_schedule_version';
 
   /// Texto de la notificación de cada tipo de aviso.
@@ -43,11 +43,11 @@ class EmaService {
             body: 'Toca para registrar tu comida: tipo, horario, foto y alimentos.',
           ),
         EmaKind.exercise => (
-            title: '¿Has hecho ejercicio hoy?',
-            body: 'Toca para contestar. Si entrenaste, cuéntanos qué hiciste.',
+            title: 'Cierre del día',
+            body: '¿Has hecho ejercicio? ¿Te has quitado algún dispositivo? Menos de un minuto.',
           ),
         EmaKind.random || EmaKind.test => (
-            title: '¿Qué estabas haciendo?',
+            title: '¿Qué estás haciendo ahora?',
             body: 'Toca para contestar. Solo te llevará unos segundos.',
           ),
       };

@@ -224,7 +224,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
           icon: Icons.restaurant,
           color: EatingFormScreen.color,
           title: 'Registrar comida',
-          when: 'cada vez que comas, también si picas algo entre horas. Haz la foto antes de empezar.',
+          when: 'cada vez que comas, también si picas algo entre horas. Si puedes, haz la foto antes de empezar; lo más importante es la hora.',
           model: MealModel(now: _now),
         ),
       TutorialPage.end => _end(),
@@ -298,8 +298,8 @@ class _TutorialScreenState extends State<TutorialScreen> {
           FixedPromptKind.exercise => _item(
               Icons.directions_run,
               GenericFormScreen.color,
-              '${_clock(prompt.key)} · ¿Has hecho ejercicio hoy?',
-              'Contesta sí o no y, si entrenaste, qué hiciste.',
+              '${_clock(prompt.key)} · Cierre del día',
+              'Si hiciste ejercicio y si te quitaste algún dispositivo.',
             ),
           FixedPromptKind.last => _item(
               Icons.notifications_active,
@@ -318,7 +318,7 @@ class _TutorialScreenState extends State<TutorialScreen> {
       const SizedBox(height: 8),
       _paragraph(
         'Tienes ${_duration(expiry)} para contestar «¿Qué estabas haciendo?» y '
-        '${_duration(ema.fixedExpiryMinutes)} para los de sueño, comida y ejercicio. La notificación se queda en '
+        '${_duration(ema.fixedExpiryMinutes)} para los de sueño, comida y cierre del día. La notificación se queda en '
         'la barra del móvil hasta que contestas o se acaba el tiempo.',
       ),
       _paragraph('Si se te pasa alguno, no pasa nada: contesta el siguiente cuando llegue.', bold: true),
@@ -344,8 +344,10 @@ class _TutorialScreenState extends State<TutorialScreen> {
     return [
       _header(Icons.notifications_active, Colors.teal, 'Contestar «¿Qué estabas haciendo?»'),
       _paragraph(
-        'Llega ${times.isEmpty ? 'a lo largo del día' : times}. Busca lo que hacías justo antes del aviso: te '
-        'propone los ${ema.recallMinutes} minutos anteriores, ajústalos si hace falta. Solo lleva unos segundos.',
+        'Llega ${times.isEmpty ? 'a lo largo del día' : times} y pregunta qué hacías a la hora en que llegó. '
+        'Toca la actividad (si no está entre los botones, búscala en «Otra actividad») y marca cuándo empezaste '
+        'y terminaste: te propone los ${ema.recallMinutes} minutos anteriores. Si aún la estás haciendo, marca '
+        '«Todavía la sigo haciendo». Solo lleva unos segundos.',
       ),
       RandomPromptModel(now: _now, recallMinutes: ema.recallMinutes),
     ];
@@ -354,10 +356,10 @@ class _TutorialScreenState extends State<TutorialScreen> {
   List<Widget> _exercisePrompt() {
     final minute = _ema.fixedPrompts.entries.firstWhere((e) => e.value == FixedPromptKind.exercise).key;
     return [
-      _header(Icons.directions_run, GenericFormScreen.color, 'Contestar «¿Has hecho ejercicio hoy?»'),
+      _header(Icons.nights_stay, GenericFormScreen.color, 'Contestar el cierre del día'),
       _paragraph(
-        'Llega cada día a las ${_clock(minute)}. Si no has hecho ejercicio, marca «No» y guarda; si sí, añade '
-        'cada sesión.',
+        'Llega cada día a las ${_clock(minute)}. Dos preguntas: si has hecho ejercicio (si sí, añade cada sesión) '
+        'y si te has quitado algún dispositivo. Un «No» también es un dato muy útil.',
       ),
       ExercisePromptModel(now: _now, showLogged: _config.enableGenericActivity),
     ];

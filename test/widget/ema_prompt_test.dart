@@ -6,6 +6,8 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:healthy_tracker/core/database/database_helper.dart';
 import 'package:healthy_tracker/core/network/redcap_service.dart';
 import 'package:healthy_tracker/core/constants/app_config.dart';
+import 'package:healthy_tracker/features/compendium/quick_activities.dart';
+import 'package:healthy_tracker/features/ema/time_range_field.dart';
 import 'package:healthy_tracker/features/ema/ema_config.dart';
 import 'package:healthy_tracker/features/ema/ema_prompt.dart';
 import 'package:healthy_tracker/features/ema/ema_prompt_screen.dart';
@@ -178,32 +180,35 @@ void main() {
     }
   }
 
-  testWidgets('El aviso aleatorio pide actividad del compendio, periodo y contexto', (tester) async {
+  testWidgets('El aviso aleatorio pregunta por la hora del aviso: actividad, inicio y fin, y contexto', (tester) async {
+    SharedPreferences.setMockInitialValues({});
     late EmaPrompt prompt;
     await tester.runAsync(() async {
       prompt = await insertPrompt(DateTime.now().subtract(const Duration(minutes: 2)));
     });
+    final at = prompt.scheduledTime;
+    final question = '¿Qué estabas haciendo a las ${TimeRangeField.clock(at)}?';
+    await tester.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
 
     await tester.pumpWidget(MaterialApp(home: EmaPromptScreen(promptId: prompt.id!, recallMinutes: 20)));
-    await pumpUntil(tester, find.text('¿Qué estabas haciendo justo antes de este aviso?'));
-    expect(find.text('¿Qué estabas haciendo justo antes de este aviso?'), findsOneWidget);
+    await pumpUntil(tester, find.text(question));
+    expect(find.text('Justo cuando llegó el aviso.'), findsOneWidget);
 
     FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('ema_save')));
     expect(save().onPressed, isNull);
 
-    // Elegir la actividad en el buscador del compendio.
-    await tester.tap(find.byKey(const ValueKey('ema_pick_activity')));
+    // Elegir la actividad en el buscador del compendio («Otra actividad»).
+    await tester.tap(find.byKey(const ValueKey('quick_activity_search')));
     await pumpUntil(tester, find.byKey(const ValueKey('compendium_search')));
-    await tester.enterText(find.byKey(const ValueKey('compendium_search')), 'tranquilo SENTADO');
-    await pumpUntil(tester, find.byKey(const ValueKey('compendium_07021')));
-    await tester.tap(find.byKey(const ValueKey('compendium_07021')));
-    await pumpUntil(tester, find.text('Sentado tranquilo, en general'));
+    await tester.enterText(find.byKey(const ValueKey('compendium_search')), 'perro');
+    await pumpUntil(tester, find.byKey(const ValueKey('compendium_17165')));
+    await tester.tap(find.byKey(const ValueKey('compendium_17165')));
+    await pumpUntil(tester, find.text('Pasear al perro'));
     await tester.pump(const Duration(seconds: 1)); // Fin de la animación del buscador.
 
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_context_leisure')), 200);
     await tester.tap(find.byKey(const ValueKey('ema_context_leisure')));
     await tester.pump();
-    await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_save')), 200);
     expect(save().onPressed, isNotNull);
     await tester.tap(find.byKey(const ValueKey('ema_save')));
     await pumpUntil(tester, find.text('¡Gracias! Respuesta guardada.'));
@@ -213,10 +218,49 @@ void main() {
       saved = (await repository.getById(prompt.id!))!;
     });
     expect(saved.status, EmaStatus.answered);
-    expect(saved.activityCode, '07021');
+    expect(saved.activityCode, '17165');
     expect(saved.context, EmaContext.leisure);
     expect(saved.recallEnd!.difference(saved.recallStart!).inMinutes, 20);
+    expect(saved.ongoing, isFalse);
     expect(saved.openedTime, isNotNull);
+
+    // La actividad del Compendio ya tiene botón (en el sitio del menos usado).
+    late QuickActivities quick;
+    await tester.runAsync(() async => quick = await QuickActivities.load());
+    expect(quick.slots.map((q) => q.activity.code), contains('17165'));
+    expect(quick.slots, hasLength(QuickActivities.size));
+    expect(quick.counts['17165'], 1);
+  });
+
+  testWidgets('El aviso aleatorio con un botón y «Todavía la sigo haciendo»; la actividad debe cubrir la hora del aviso',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    late EmaPrompt prompt;
+    await tester.runAsync(() async {
+      prompt = await insertPrompt(DateTime.now().subtract(const Duration(minutes: 30)), expiryMinutes: 60);
+    });
+    await tester.binding.setSurfaceSize(const Size(800, 2000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: EmaPromptScreen(promptId: prompt.id!, recallMinutes: 15)));
+    await pumpUntil(tester, find.byKey(const ValueKey('quick_activity_07021')));
+    expect(find.text('Es la hora a la que llegó el aviso.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('quick_activity_07021')));
+    await tester.tap(find.byKey(const ValueKey('ema_context_work')));
+    await tester.tap(find.byKey(const ValueKey('ema_ongoing')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('ema_save')));
+    await pumpUntil(tester, find.text('¡Gracias! Respuesta guardada.'));
+
+    late EmaPrompt saved;
+    await tester.runAsync(() async {
+      saved = (await repository.getById(prompt.id!))!;
+    });
+    expect(saved.activityCode, '07021');
+    expect(saved.ongoing, isTrue);
+    // Empezó 15 min antes del aviso y sigue: el fin es cuando contestó.
+    expect(saved.recallStart!.isBefore(prompt.scheduledTime), isTrue);
+    expect(saved.recallEnd!.difference(DateTime.now()).inMinutes.abs(), lessThan(2));
   });
 
   testWidgets('El aviso de ejercicio enseña lo ya registrado y deja guardar sin repetirlo', (tester) async {
@@ -297,6 +341,59 @@ void main() {
     expect(tester.widget<FilledButton>(find.byKey(const ValueKey('exercise_save'))).onPressed, isNull);
   });
 
+  testWidgets('El cierre del día pregunta por los dispositivos y el calzado y no guarda sin contestar', (tester) async {
+    SharedPreferences.setMockInitialValues({
+      'saved_study_config': AppStudyConfig(
+        participantId: participant,
+        enableNonWear: true,
+        enableGenericActivity: true,
+        enableEating: true,
+        enableSleeping: true,
+        nonWearDevices: const ['Muñeca', 'Zapatillas'],
+        assignedActivities: const [],
+        prefilledMeals: const [],
+        ema: const EmaConfig(),
+      ).toJson(),
+    });
+    late EmaPrompt prompt;
+    await tester.runAsync(() async {
+      prompt = await insertPrompt(
+        DateTime.now().subtract(const Duration(minutes: 1)),
+        kind: EmaKind.exercise,
+        expiryMinutes: 180,
+      );
+    });
+
+    await tester.binding.setSurfaceSize(const Size(800, 2400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(MaterialApp(home: ExercisePromptScreen(promptId: prompt.id!)));
+    await pumpUntil(tester, find.byKey(const ValueKey('closure_removed_no')));
+    expect(find.text('Cierre del día'), findsOneWidget);
+    expect(find.text('¿Te has quitado hoy algún dispositivo?'), findsOneWidget);
+    expect(find.text('¿Has llevado hoy las zapatillas con sensor?'), findsOneWidget);
+
+    FilledButton save() => tester.widget<FilledButton>(find.byKey(const ValueKey('exercise_save')));
+    await tester.tap(find.byKey(const ValueKey('exercise_no')));
+    await tester.pump();
+    expect(save().onPressed, isNull);
+    await tester.tap(find.byKey(const ValueKey('closure_removed_no')));
+    await tester.pump();
+    expect(save().onPressed, isNull); // Falta el calzado.
+    await tester.tap(find.byKey(const ValueKey('closure_shoes_2')));
+    await tester.pump();
+    expect(save().onPressed, isNotNull);
+
+    await tester.tap(find.byKey(const ValueKey('exercise_save')));
+    await pumpUntil(tester, find.text('¡Gracias! Respuesta guardada.'));
+
+    late EmaPrompt saved;
+    await tester.runAsync(() async => saved = (await repository.getById(prompt.id!))!);
+    expect(saved.status, EmaStatus.answered);
+    expect(saved.exerciseDone, isFalse);
+    expect(saved.nonWearToday, isFalse);
+    expect(saved.shoesWorn, 2);
+  });
+
   testWidgets('Ajustes de avisos: cambia el total y las comidas y guarda en el teléfono', (tester) async {
     SharedPreferences.setMockInitialValues({});
     AppStudyConfig? saved;
@@ -320,14 +417,14 @@ void main() {
     String summary() => tester.widget<Text>(find.byKey(const ValueKey('ema_settings_summary'))).data!;
     expect(
       summary(),
-      contains('08:00 sueño · 13:00 comida · 20:00 ejercicio · 21:00 comida · 23:00 último y 1 al azar'),
+      contains('08:00 sueño · 15:30 comida · 21:30 comida · 22:30 cierre del día y 2 al azar'),
     );
 
     await tester.tap(find.byKey(const ValueKey('ema_settings_total_plus')));
     await tester.pump();
-    expect(summary(), contains('y 2 al azar'));
+    expect(summary(), contains('y 3 al azar'));
 
-    // Quitar la comida de las 21:00 también quita un aviso del total.
+    // Quitar la comida de las 21:30 también quita un aviso del total.
     await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_settings_meal_1')), 200);
     await tester.tap(
       find.descendant(
@@ -337,8 +434,8 @@ void main() {
     );
     await tester.pump();
     await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_settings_summary')), -200);
-    expect(summary(), contains('y 2 al azar'));
-    expect(summary(), isNot(contains('21:00')));
+    expect(summary(), contains('y 3 al azar'));
+    expect(summary(), isNot(contains('21:30')));
 
     await tester.scrollUntilVisible(find.byKey(const ValueKey('ema_settings_save')), 200);
     await tester.tap(find.byKey(const ValueKey('ema_settings_save')));
@@ -346,7 +443,7 @@ void main() {
     await tester.pump();
 
     expect(saved!.ema.totalPerDay, 6);
-    expect(saved!.ema.mealMinutes, [13 * 60]);
+    expect(saved!.ema.mealMinutes, [15 * 60 + 30]);
     await tester.runAsync(() async {
       expect((await EmaConfig.load()).toMap(), saved!.ema.toMap());
     });

@@ -16,6 +16,7 @@ import '../bed_calibration/bed_calibration_config.dart';
 import '../bed_calibration/bed_calibration_repository.dart';
 import '../bed_calibration/bed_calibration_screen.dart';
 import '../ema/ema_banner.dart';
+import '../ema/ema_repository.dart';
 import '../forms/eating/eating_form_screen.dart';
 import '../forms/generic/generic_form_screen.dart';
 import '../forms/non_wear/non_wear_form_screen.dart';
@@ -47,6 +48,10 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late AppStudyConfig _config = widget.config;
   Map<String, int> _today = const {};
+
+  /// «Día 3 de 7 · hoy 2 de 3 avisos contestados» (null fuera de los días
+  /// con avisos).
+  String? _progress;
 
   /// Prueba de la cama: ajustes y si ya está hecha.
   BedCalibrationConfig _bed = const BedCalibrationConfig();
@@ -101,10 +106,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Future<void> _refreshToday() async {
     try {
       final counts = await DatabaseHelper.instance.countsOn(_config.participantId, DateTime.now());
-      if (mounted) setState(() => _today = counts);
+      final progress = await _studyProgress();
+      if (mounted) {
+        setState(() {
+          _today = counts;
+          _progress = progress;
+        });
+      }
     } catch (e) {
       debugPrint('No se pudo leer lo registrado hoy: $e');
     }
+  }
+
+  /// En qué día del estudio está y cuántos avisos de hoy ha contestado.
+  Future<String?> _studyProgress() async {
+    final ema = _config.ema;
+    if (!ema.enabled) return null;
+    final repository = EmaRepository();
+    final first = await repository.firstScheduledDay(_config.participantId);
+    if (first == null) return null;
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day).difference(first).inDays + 1;
+    if (day < 1 || day > ema.days) return null;
+    final today = await repository.todayProgress(_config.participantId, now);
+    final parts = [
+      'Día $day de ${ema.days}',
+      if (today.fired > 0) 'hoy ${today.answered} de ${today.fired} avisos contestados',
+    ];
+    final last = day == ema.days ? '. Último día: ¡gracias por llegar hasta aquí!' : '';
+    return '${parts.join(' · ')}$last';
   }
 
   Future<void> _refreshBed() async {
@@ -410,7 +440,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           title: 'Sin dispositivo',
           subtitle: 'Me lo he quitado un rato',
           onTap: () => _openForm(
-            NonWearFormScreen(participantId: config.participantId, availableDevices: config.nonWearDevices),
+            NonWearFormScreen(
+              participantId: config.participantId,
+              availableDevices: config.removableDevices.isEmpty ? config.nonWearDevices : config.removableDevices,
+            ),
           ),
         ),
     ];
@@ -494,7 +527,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 onTap: _openBedCalibration,
               ),
             ),
-          _TodayCard(counts: _today, participantId: config.participantId),
+          _TodayCard(counts: _today, participantId: config.participantId, progress: _progress),
           const SizedBox(height: 20),
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 10),
@@ -568,8 +601,9 @@ class _ActionTile extends StatelessWidget {
 class _TodayCard extends StatelessWidget {
   final Map<String, int> counts;
   final String participantId;
+  final String? progress;
 
-  const _TodayCard({required this.counts, required this.participantId});
+  const _TodayCard({required this.counts, required this.participantId, this.progress});
 
   static const _weekdays = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 
@@ -610,6 +644,10 @@ class _TodayCard extends StatelessWidget {
                 Text(participantId, style: context.hintStyle),
               ],
             ),
+            if (progress != null) ...[
+              const SizedBox(height: 6),
+              Text(progress!, key: const ValueKey('home_progress'), style: TextStyle(color: context.accent(AppTheme.seed), fontWeight: FontWeight.w600)),
+            ],
             const SizedBox(height: 10),
             if (parts.isEmpty)
               const Text('Todavía no has registrado nada hoy.', style: TextStyle(fontSize: 15))

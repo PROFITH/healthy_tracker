@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../features/ema/ema_config.dart';
 
 /// Configuración del estudio cargada para un participante desde REDCap
@@ -180,4 +182,24 @@ class AppStudyConfig {
 
   String toJson() => jsonEncode(toMap());
   factory AppStudyConfig.fromJson(String source) => AppStudyConfig.fromMap(jsonDecode(source));
+
+  /// La configuración guardada en el teléfono al dar de alta al participante
+  /// (null si aún no hay).
+  static Future<AppStudyConfig?> loadSaved() async {
+    try {
+      final raw = (await SharedPreferences.getInstance()).getString('saved_study_config');
+      if (raw != null && raw.isNotEmpty) return AppStudyConfig.fromJson(raw);
+    } catch (_) {}
+    return null;
+  }
+
+  /// Zapatillas o calzado con sensor: se quitan y se cambian varias veces al
+  /// día, así que no se apuntan en «Sin dispositivo» sino en el cierre del día.
+  static bool isShoe(String device) => RegExp(r'zapat|calzado|shoe|\bpies?\b', caseSensitive: false).hasMatch(device);
+
+  /// Dispositivos que se apuntan en «Sin dispositivo» (sin el calzado).
+  List<String> get removableDevices => [for (final d in nonWearDevices) if (!isShoe(d)) d];
+
+  /// Si lleva zapatillas con sensor.
+  bool get hasShoeSensor => nonWearDevices.any(isShoe);
 }

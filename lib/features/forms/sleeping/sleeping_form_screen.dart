@@ -2,6 +2,7 @@
 
 import 'package:flutter/material.dart';
 
+import '../../../core/constants/app_config.dart';
 import '../../../core/database/database_helper.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/form_section.dart';
@@ -68,8 +69,16 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
   /// null: aún no se sabe; false: Android sin permiso de uso.
   bool? _phoneAccess;
 
-  int _qualityRating = 4;
-  int _awakeningsCount = 0;
+  /// 0: aún sin elegir.
+  int _qualityRating = 0;
+
+  /// Dispositivos del participante (sin el calzado), para preguntar al
+  /// levantarse si los lleva puestos. Vacío: no se pregunta.
+  List<String> _devices = const [];
+
+  /// null: sin contestar; true: los lleva todos; false: le falta alguno.
+  bool? _allDevicesOn;
+  final Set<String> _missing = {};
 
   final TextEditingController _notesController = TextEditingController();
   bool _saving = false;
@@ -84,7 +93,14 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
     _start = standard.$1;
     _end = standard.$2;
     _propose();
+    AppStudyConfig.loadSaved().then((config) {
+      if (mounted && config != null && config.enableNonWear) {
+        setState(() => _devices = config.removableDevices);
+      }
+    });
   }
+
+  bool get _asksDevices => _selectedSleepType == SleepingFormScreen.night && _devices.isNotEmpty;
 
   @override
   void dispose() {
@@ -194,6 +210,35 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
     return ok == true;
   }
 
+  /// Las 23:00-07:00 (o los últimos 45 min) son horas de ejemplo: si nadie
+  /// las tocó, se pregunta antes de guardarlas.
+  Future<bool> _confirmExampleTimes() async {
+    if (_edited || _source != _Source.standard) return true;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Son tus horas?'),
+        content: Text(
+          'Son horas de ejemplo: de las ${TimeRangeField.clock(_start)} a las ${TimeRangeField.clock(_end)}. '
+          'Si no son las tuyas, tócalas para corregirlas.',
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('sleep_example_fix'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Corregir'),
+          ),
+          FilledButton(
+            key: const ValueKey('sleep_example_ok'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Sí, son estas'),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
   Future<void> _save() async {
     if (!_end.isAfter(_start)) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -201,7 +246,22 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
       );
       return;
     }
+    if (_qualityRating == 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_selectedSleepType == SleepingFormScreen.night
+            ? 'Toca las estrellas para decir qué tal has dormido.'
+            : 'Toca las estrellas para decir qué tal la siesta.')),
+      );
+      return;
+    }
+    if (_asksDevices && (_allDevicesOn == null || (_allDevicesOn == false && _missing.isEmpty))) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Dinos si llevas puestos todos los dispositivos.')),
+      );
+      return;
+    }
     if (!await _confirmUnusual() || !mounted) return;
+    if (!await _confirmExampleTimes() || !mounted) return;
 
     setState(() => _saving = true);
     try {
@@ -211,7 +271,11 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
         'start_time': _start.toIso8601String(),
         'end_time': _end.toIso8601String(),
         'quality_rating': _qualityRating,
-        'awakenings': _awakeningsCount,
+        // Ya no se pregunta (06/11/2026); -1 = sin dato.
+        'awakenings': -1,
+        'devices_missing': _asksDevices
+            ? (_allDevicesOn == true ? '' : _devices.where(_missing.contains).join(', '))
+            : null,
         'notes': _notesController.text.trim(),
         'is_synced': 0,
       });
@@ -288,6 +352,23 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
                 onPressed: PhoneUse.openSettings,
                 icon: const Icon(Icons.settings),
                 label: const Text('Dar permiso'),
+              ),
+            ),
+            // Android 13+ bloquea este permiso a las apps instaladas desde un APK.
+            const Text(
+              '¿El interruptor sale gris («ajustes restringidos»)? Intenta activarlo una vez, abre la ficha de '
+              'la app, toca ⋮ arriba a la derecha y elige «Permitir ajustes restringidos». Después vuelve a '
+              '«Dar permiso».',
+              key: ValueKey('sleep_restricted_help'),
+              style: TextStyle(fontSize: 13),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                key: const ValueKey('sleep_app_details'),
+                onPressed: PhoneUse.openAppDetails,
+                icon: const Icon(Icons.more_vert),
+                label: const Text('Abrir la ficha de la app'),
               ),
             ),
           ],
@@ -382,38 +463,60 @@ class _SleepingFormScreenState extends State<SleepingFormScreen> with WidgetsBin
                   }),
                 ),
                 Text(
-                  SleepingFormScreen.ratingText(_qualityRating),
-                  style: TextStyle(fontWeight: FontWeight.bold, color: context.accent(color)),
+                  _qualityRating == 0 ? 'Toca una estrella' : SleepingFormScreen.ratingText(_qualityRating),
+                  style: _qualityRating == 0
+                      ? context.hintStyle
+                      : TextStyle(fontWeight: FontWeight.bold, color: context.accent(color)),
                 ),
               ],
             ),
           ),
-          FormSection(
-            title: night ? '¿Cuántas veces te despertaste durante la noche?' : '¿Cuántas veces te despertaste?',
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconButton(
-                  key: const ValueKey('sleep_awakenings_minus'),
-                  icon: const Icon(Icons.remove_circle_outline, size: 36),
-                  onPressed: _awakeningsCount > 0 ? () => setState(() => _awakeningsCount--) : null,
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(
-                    '$_awakeningsCount',
-                    key: const ValueKey('sleep_awakenings'),
-                    style: const TextStyle(fontSize: 28, fontWeight: FontWeight.bold),
+          if (_asksDevices)
+            FormSection(
+              title: '¿Llevas puestos todos los dispositivos?',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        key: const ValueKey('sleep_devices_all'),
+                        label: const Text('Sí, todos'),
+                        selected: _allDevicesOn == true,
+                        onSelected: (_) => setState(() {
+                          _allDevicesOn = true;
+                          _missing.clear();
+                        }),
+                      ),
+                      ChoiceChip(
+                        key: const ValueKey('sleep_devices_missing'),
+                        label: const Text('No, me falta alguno'),
+                        selected: _allDevicesOn == false,
+                        onSelected: (_) => setState(() => _allDevicesOn = false),
+                      ),
+                    ],
                   ),
-                ),
-                IconButton(
-                  key: const ValueKey('sleep_awakenings_plus'),
-                  icon: const Icon(Icons.add_circle_outline, size: 36),
-                  onPressed: () => setState(() => _awakeningsCount++),
-                ),
-              ],
+                  if (_allDevicesOn == false) ...[
+                    const SizedBox(height: 8),
+                    Text('¿Cuál? Póntelo en cuanto puedas.', style: context.hintStyle),
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final device in _devices)
+                          FilterChip(
+                            key: ValueKey('sleep_missing_$device'),
+                            label: Text(device),
+                            selected: _missing.contains(device),
+                            onSelected: (on) => setState(() => on ? _missing.add(device) : _missing.remove(device)),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
             ),
-          ),
           FormSection(
             title: 'Algo más (opcional)',
             child: TextField(

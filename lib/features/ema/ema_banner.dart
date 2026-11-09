@@ -20,7 +20,7 @@ class EmaBanner extends StatefulWidget {
   /// Avisa de que se contestó (o cerró) un aviso, para refrescar el resumen.
   final VoidCallback? onAnswered;
 
-  const EmaBanner({super.key, required this.participantId, this.recallMinutes = 30, this.onAnswered});
+  const EmaBanner({super.key, required this.participantId, this.recallMinutes = 15, this.onAnswered});
 
   @override
   State<EmaBanner> createState() => _EmaBannerState();
@@ -109,7 +109,7 @@ class PendingPromptCard extends StatelessWidget {
   static String questionFor(EmaKind kind) => switch (kind) {
         EmaKind.sleep => '¿Qué tal has dormido?',
         EmaKind.meal => 'Registra tu comida',
-        EmaKind.exercise => '¿Has hecho ejercicio hoy?',
+        EmaKind.exercise => 'Cierre del día',
         EmaKind.random => '¿Qué estabas haciendo?',
         EmaKind.test => 'Aviso de prueba: ¿qué estabas haciendo?',
       };
