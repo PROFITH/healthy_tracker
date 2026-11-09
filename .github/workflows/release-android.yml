@@ -36,7 +36,9 @@ jobs:
 
       - name: Version from pubspec.yaml
         id: version
-        run: echo "version=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')" >> "$GITHUB_OUTPUT"
+        run: |
+          v=$(grep -m1 '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - run: flutter pub get
       - run: flutter test
