@@ -25,6 +25,13 @@ class ParticipantConfig {
     required this.prefilledMeals,
   });
 
+  /// Campo sí/no de REDCap. Sin rellenar cuenta como «Sí»: si no, un
+  /// onboarding_config a medias deja la app sin ningún formulario.
+  static bool _yes(dynamic value) {
+    final v = value?.toString().trim() ?? '';
+    return v.isEmpty || v == '1' || v.toLowerCase() == 'true';
+  }
+
   factory ParticipantConfig.fromRedcapJson(Map<String, dynamic> json) {
     // 1. Extraer actividades asignadas (activity_1 a activity_10)
     final Map<int, String> activities = {};
@@ -63,10 +70,10 @@ class ParticipantConfig {
       recordId: json['record_id']?.toString() ?? '',
       motherProject: json['proyecto_madre']?.toString() ?? '',
       motherProjectId: json['id_proyecto_madre']?.toString() ?? '',
-      enableEating: json['enable_eating'] == '1' || json['enable_eating'] == 1,
-      enableSleeping: json['enable_sleeping'] == '1' || json['enable_sleeping'] == 1,
-      enableNonWear: json['enable_non_wear'] == '1' || json['enable_non_wear'] == 1,
-      enableGeneric: json['enable_generic'] == '1' || json['enable_generic'] == 1,
+      enableEating: _yes(json['enable_eating']),
+      enableSleeping: _yes(json['enable_sleeping']),
+      enableNonWear: _yes(json['enable_non_wear']),
+      enableGeneric: _yes(json['enable_generic']),
       assignedActivities: activities,
       assignedDevices: devices.isNotEmpty ? devices : ['Muñeca', 'Muslo'],
       prefilledMeals: meals,

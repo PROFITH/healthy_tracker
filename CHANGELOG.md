@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed (10/11/2026)
+- **The home screen had no form buttons** when the participant was set up from REDCap and the `enable_*` fields of `onboarding_config` were left empty: an empty field was read as «No». Now only an explicit «No» (0) turns a form off; empty counts as «Yes», as when starting without REDCap.
+- **Ajustes del estudio → Formularios**: the study team turns Comida, Sueño, Actividad and Sin dispositivo on or off on the phone, without setting the participant up again.
+- With no form turned on, the home screen says so and opens the settings.
+
 ### Changed (UX review, 06/11/2026)
 - **Prompt calendar**: 6 a day by default, sleep (08:00 or the first unlock), meals at 15:30 and 21:30, the **Cierre del día** at 22:30 and 2 random prompts; 60 min to answer a random prompt (180 for the rest) and a proposed recall period of 15 min. Phones with the previous defaults saved are moved to the new ones (`EmaConfig.settingsVersion` 3) and prompts that have not fired yet are rebuilt (`EmaService.scheduleVersion` 5).
 - **Random prompts ask about one moment**: «¿Qué estabas haciendo a las HH:MM?», the time the prompt fired. Then the activity, and when that activity started and ended (it must include the prompt time) or «Todavía la sigo haciendo» (`ema_ongoing`, end = time of the answer). The notification reads «¿Qué estás haciendo ahora?».
