@@ -208,4 +208,26 @@ void main() {
     expect(app().themeMode, ThemeMode.light);
     expect(Theme.of(tester.element(find.byKey(const ValueKey('home_today')))).brightness, Brightness.light);
   });
+
+  testWidgets('sin formularios activados avisa y se activan en Ajustes del estudio', (tester) async {
+    final none = config.withForms(eating: false, sleeping: false, generic: false, nonWear: false);
+    await tester.binding.setSurfaceSize(const Size(800, 2400));
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: HomeScreen(config: none)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home_meal')), findsNothing);
+    expect(find.byKey(const ValueKey('home_no_forms')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('home_no_forms')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('study_form_eating')));
+    await tester.pumpAndSettle();
+    final saved = await AppStudyConfig.loadSaved();
+    expect(saved?.enableEating, isTrue);
+    expect(saved?.enableSleeping, isFalse);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('home_meal')), findsOneWidget);
+    expect(find.byKey(const ValueKey('home_no_forms')), findsNothing);
+  });
 }

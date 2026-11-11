@@ -187,6 +187,9 @@ void main() {
         'ema_prompts_per_day': '2',
       });
       expect(fromRedcap.ema.enabled, isFalse);
+      // Formularios sin rellenar en REDCap: activados; un «No» (0) los quita.
+      expect(fromRedcap.enableEating && fromRedcap.enableSleeping && fromRedcap.enableNonWear, isTrue);
+      expect(AppStudyConfig.fromRedCapJson({'record_id': '1', 'enable_eating': '0'}).enableEating, isFalse);
       expect(fromRedcap.withEma(custom).ema.totalPerDay, 8);
     });
   });

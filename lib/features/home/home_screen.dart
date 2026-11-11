@@ -230,6 +230,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           onEmaChanged: (ema) {
             if (mounted) setState(() => _config = _config.withEma(ema));
           },
+          onConfigChanged: (config) {
+            if (mounted) setState(() => _config = config);
+          },
         ),
       ),
     );
@@ -533,6 +536,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             padding: const EdgeInsets.only(left: 4, bottom: 10),
             child: Text('¿Qué quieres registrar?', style: Theme.of(context).textTheme.titleMedium),
           ),
+          if (tiles.isEmpty)
+            Card(
+              key: const ValueKey('home_no_forms'),
+              child: ListTile(
+                leading: const Icon(Icons.info_outline),
+                title: const Text('No hay formularios activados'),
+                subtitle: const Text('El equipo del estudio los activa en ⋮ → Ajustes del estudio → Formularios.'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openStudySettings,
+              ),
+            ),
           GridView.count(
             crossAxisCount: 2,
             shrinkWrap: true,

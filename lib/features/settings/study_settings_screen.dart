@@ -25,7 +25,10 @@ class StudySettingsScreen extends StatefulWidget {
   /// Se llama con los ajustes de avisos nuevos al guardarlos.
   final ValueChanged<EmaConfig>? onEmaChanged;
 
-  const StudySettingsScreen({super.key, required this.config, this.onEmaChanged});
+  /// Se llama con la configuración nueva al activar o quitar un formulario.
+  final ValueChanged<AppStudyConfig>? onConfigChanged;
+
+  const StudySettingsScreen({super.key, required this.config, this.onEmaChanged, this.onConfigChanged});
 
   @override
   State<StudySettingsScreen> createState() => _StudySettingsScreenState();
@@ -80,6 +83,23 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
         .map((d) => '${strapDayLabel(d.date)}${d.swapped ? ' (cambiado; salió el ${strapDayLabel(d.drawnDate)})' : ''}')
         .join(' y ');
   }
+
+  Future<void> _saveForms(AppStudyConfig config) async {
+    setState(() => _config = config);
+    await config.save();
+    widget.onConfigChanged?.call(config);
+  }
+
+  Widget _formSwitch(String key, IconData icon, Color color, String title, bool value, ValueChanged<bool>? onChanged,
+          {String? subtitle}) =>
+      SwitchListTile(
+        key: ValueKey(key),
+        secondary: Icon(icon, color: color),
+        title: Text(title),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        value: value,
+        onChanged: onChanged,
+      );
 
   Future<void> _saveBed(BedCalibrationConfig bed) async {
     setState(() => _bed = bed);
@@ -141,6 +161,32 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
           ),
           _header('Conexiones'),
           ConnectionTiles(onChanged: () => setState(() {})),
+          _header('Formularios'),
+          Card(
+            child: Column(
+              children: [
+                _formSwitch('study_form_eating', Icons.restaurant, Colors.orange, 'Comida', _config.enableEating,
+                    (on) => _saveForms(_config.withForms(eating: on))),
+                _formSwitch('study_form_sleeping', Icons.bedtime, Colors.indigo, 'Sueño', _config.enableSleeping,
+                    (on) => _saveForms(_config.withForms(sleeping: on))),
+                _formSwitch('study_form_generic', Icons.directions_run, Colors.green, 'Actividad',
+                    _config.enableGenericActivity, (on) => _saveForms(_config.withForms(generic: on))),
+                _formSwitch(
+                  'study_form_non_wear',
+                  Icons.watch_off,
+                  Colors.red,
+                  'Sin dispositivo',
+                  _config.enableNonWear,
+                  _config.nonWearDevices.isEmpty && !_config.enableNonWear
+                      ? null
+                      : (on) => _saveForms(_config.withForms(nonWear: on)),
+                  subtitle: _config.nonWearDevices.isEmpty
+                      ? 'Sin dispositivos apuntados al dar de alta'
+                      : _config.nonWearDevices.join(', '),
+                ),
+              ],
+            ),
+          ),
           _header('Avisos'),
           Card(
             child: Column(

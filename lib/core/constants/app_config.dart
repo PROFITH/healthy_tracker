@@ -37,7 +37,9 @@ class AppStudyConfig {
   factory AppStudyConfig.fromRedCapJson(Map<String, dynamic> json) {
     // Convierte valores numéricos (1/0) o strings ("1"/"0") a booleano de Dart
     bool parseBool(dynamic value) {
-      if (value == null) return false;
+      // Sin rellenar en REDCap: el formulario se activa (como al empezar sin
+      // REDCap). Solo un «No» explícito (0) lo quita.
+      if (value == null || (value is String && value.trim().isEmpty)) return true;
       if (value is bool) return value;
       if (value is num) return value == 1;
       if (value is String) return value == '1' || value.toLowerCase() == 'true';
@@ -143,6 +145,26 @@ class AppStudyConfig {
         prefilledMeals: prefilledMeals,
         ema: ema,
       );
+
+  /// La misma configuración con otros formularios activados.
+  AppStudyConfig withForms({bool? eating, bool? sleeping, bool? generic, bool? nonWear}) => AppStudyConfig(
+        participantId: participantId,
+        proyectoMadre: proyectoMadre,
+        idProyectoMadre: idProyectoMadre,
+        enableNonWear: nonWear ?? enableNonWear,
+        enableGenericActivity: generic ?? enableGenericActivity,
+        enableEating: eating ?? enableEating,
+        enableSleeping: sleeping ?? enableSleeping,
+        nonWearDevices: nonWearDevices,
+        assignedActivities: assignedActivities,
+        prefilledMeals: prefilledMeals,
+        ema: ema,
+      );
+
+  /// Guarda esta configuración en el teléfono (la que se lee al abrir la app).
+  Future<void> save() async {
+    await (await SharedPreferences.getInstance()).setString('saved_study_config', toJson());
+  }
 
   // --- MÉTODOS DE SERIALIZACIÓN LOCAL ---
 
