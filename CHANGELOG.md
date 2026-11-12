@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (12/11/2026)
+- **Up to six non-wear devices** from `onboarding_config` (`device_5`, `device_6`, dictionary v10). lab_protocol_timer 1.5.0 fills `device_1`-`device_6` and their references at the end of the Day 0 visit, so they are no longer typed in REDCap.
+
 ### Fixed (10/11/2026)
 - **The home screen had no form buttons** when the participant was set up from REDCap and the `enable_*` fields of `onboarding_config` were left empty: an empty field was read as «No». Now only an explicit «No» (0) turns a form off; empty counts as «Yes», as when starting without REDCap.
 - **Ajustes del estudio → Formularios**: the study team turns Comida, Sueño, Actividad and Sin dispositivo on or off on the phone, without setting the participant up again.

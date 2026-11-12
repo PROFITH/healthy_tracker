@@ -56,7 +56,7 @@ class AppStudyConfig {
           .where((e) => e.isNotEmpty)
           .toList();
     } else {
-      for (int i = 1; i <= 4; i++) {
+      for (int i = 1; i <= 6; i++) {
         final key = 'device_$i';
         if (json[key] != null && json[key].toString().trim().isNotEmpty) {
           devices.add(json[key].toString().trim());
