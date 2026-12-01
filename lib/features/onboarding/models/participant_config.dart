@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../../core/constants/app_config.dart';
+
 class ParticipantConfig {
   final String recordId;
   final String motherProject;
@@ -42,9 +44,9 @@ class ParticipantConfig {
       }
     }
 
-    // 2. Extraer dispositivos asignados desde device_1 ... device_4
+    // 2. Extraer dispositivos asignados desde device_1 ... device_6 (5 y 6 desde el diccionario v10)
     final List<String> devices = [];
-    for (int i = 1; i <= 4; i++) {
+    for (int i = 1; i <= 6; i++) {
       final dev = json['device_$i']?.toString().trim();
       if (dev != null && dev.isNotEmpty) {
         devices.add(dev);
@@ -75,7 +77,7 @@ class ParticipantConfig {
       enableNonWear: _yes(json['enable_non_wear']),
       enableGeneric: _yes(json['enable_generic']),
       assignedActivities: activities,
-      assignedDevices: devices.isNotEmpty ? devices : ['Muñeca', 'Muslo'],
+      assignedDevices: devices.isNotEmpty ? devices : AppStudyConfig.defaultDevices,
       prefilledMeals: meals,
     );
   }

@@ -20,8 +20,8 @@ class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
   /// Dispositivos que se proponen sin REDCap (los mismos que sin
-  /// `device_1..4` en REDCap).
-  static const defaultDevices = ['Muñeca', 'Muslo'];
+  /// `device_1..6` en REDCap).
+  static const defaultDevices = AppStudyConfig.defaultDevices;
 
   @override
   State<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -140,11 +140,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     final participantId = _participantId();
     if (participantId == null) return;
 
-    final devices = _devicesController.text
-        .split(',')
-        .map((d) => d.trim())
-        .where((d) => d.isNotEmpty)
-        .toList();
+    final devices = AppStudyConfig.parseDevices(_devicesController.text);
     if (_enableNonWear && devices.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Escribe al menos un dispositivo (por ejemplo, Muñeca).')),

@@ -247,7 +247,7 @@ void main() {
       expect(find.byKey(const ValueKey('connection_redcap')), findsOneWidget);
       expect(find.byKey(const ValueKey('connection_drive')), findsOneWidget);
       expect(find.text('Sincronizar e Iniciar Estudio'), findsNothing);
-      expect(tester.widget<TextField>(find.byKey(const ValueKey('onboarding_devices'))).controller!.text, 'Muñeca, Muslo');
+      expect(tester.widget<TextField>(find.byKey(const ValueKey('onboarding_devices'))).controller!.text, 'Muñeca, Muslo, Tobillo izquierdo, Tobillo derecho');
 
       await tester.enterText(find.byKey(const ValueKey('onboarding_id')), 'R4H_007');
       await tester.tap(find.byKey(const ValueKey('onboarding_eating')));
@@ -306,7 +306,7 @@ void main() {
 
       final saved = savedConfig(await SharedPreferences.getInstance());
       expect(saved.participantId, '99');
-      expect(saved.nonWearDevices, ['Muñeca', 'Muslo']);
+      expect(saved.nonWearDevices, ['Muñeca', 'Muslo', 'Tobillo izquierdo', 'Tobillo derecho']);
       expect(saved.enableEating && saved.enableNonWear, isTrue);
     });
   });

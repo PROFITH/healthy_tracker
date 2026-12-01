@@ -11,7 +11,7 @@ During the free-living days the app sends four kinds of notifications. They give
 
 ## Settings (in the app, not in REDCap)
 
-The research team sets the prompts on the phone at the Day 0 visit: home screen menu → **Ajustes del estudio** → **Ajustes de avisos**. They are stored on the phone (`EmaConfig.save`, SharedPreferences key `ema_settings`). Saving rebuilds the prompts that have not fired yet. REDCap no longer configures prompts; it still sends the non-wear devices (`device_1`-`device_4` or `assigned_devices_json`), which are typed on the first screen when the app runs without REDCap.
+The research team sets the prompts on the phone at the Day 0 visit: home screen menu → **Ajustes del estudio** → **Ajustes de avisos**. They are stored on the phone (`EmaConfig.save`, SharedPreferences key `ema_settings`). Saving rebuilds the prompts that have not fired yet. REDCap no longer configures prompts; it still sends the non-wear devices (`device_1`-`device_6` or `assigned_devices_json`; lab_protocol_timer 1.5.0 fills them at the Day 0 visit), which are typed on the first screen when the app runs without REDCap.
 
 | Setting | Default | Notes |
 |---|---|---|

@@ -56,7 +56,7 @@ class AppStudyConfig {
           .where((e) => e.isNotEmpty)
           .toList();
     } else {
-      for (int i = 1; i <= 4; i++) {
+      for (int i = 1; i <= 6; i++) {
         final key = 'device_$i';
         if (json[key] != null && json[key].toString().trim().isNotEmpty) {
           devices.add(json[key].toString().trim());
@@ -146,8 +146,24 @@ class AppStudyConfig {
         ema: ema,
       );
 
-  /// La misma configuración con otros formularios activados.
-  AppStudyConfig withForms({bool? eating, bool? sleeping, bool? generic, bool? nonWear}) => AppStudyConfig(
+  /// Dispositivos que se propone al dar de alta (protocolo RUN4HEALTH de
+  /// vida libre, 12/2026: Matrix en la muñeca, SENS en el muslo y dos AX6 en
+  /// los tobillos). Se cambian al dar de alta o en «Ajustes del estudio».
+  static const defaultDevices = ['Muñeca', 'Muslo', 'Tobillo izquierdo', 'Tobillo derecho'];
+
+  /// Lista de dispositivos escrita a mano: separada por comas, sin vacíos ni repetidos.
+  static List<String> parseDevices(String text) {
+    final out = <String>[];
+    for (final d in text.split(RegExp(r'[,\n|]'))) {
+      final name = d.trim();
+      if (name.isNotEmpty && !out.any((o) => o.toLowerCase() == name.toLowerCase())) out.add(name);
+    }
+    return out;
+  }
+
+  /// La misma configuración con otros formularios activados u otros dispositivos.
+  AppStudyConfig withForms({bool? eating, bool? sleeping, bool? generic, bool? nonWear, List<String>? devices}) =>
+      AppStudyConfig(
         participantId: participantId,
         proyectoMadre: proyectoMadre,
         idProyectoMadre: idProyectoMadre,
@@ -155,7 +171,7 @@ class AppStudyConfig {
         enableGenericActivity: generic ?? enableGenericActivity,
         enableEating: eating ?? enableEating,
         enableSleeping: sleeping ?? enableSleeping,
-        nonWearDevices: nonWearDevices,
+        nonWearDevices: devices ?? nonWearDevices,
         assignedActivities: assignedActivities,
         prefilledMeals: prefilledMeals,
         ema: ema,

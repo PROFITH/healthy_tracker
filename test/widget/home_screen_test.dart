@@ -230,4 +230,38 @@ void main() {
     expect(find.byKey(const ValueKey('home_meal')), findsOneWidget);
     expect(find.byKey(const ValueKey('home_no_forms')), findsNothing);
   });
+
+  testWidgets('los dispositivos se cambian en Ajustes del estudio y llegan a «Sin dispositivo»', (tester) async {
+    await openHome(tester);
+    await tester.tap(find.byKey(const ValueKey('home_menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Ajustes del estudio'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('study_devices_edit')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const ValueKey('study_devices_field'))).controller!.text, 'Muñeca, Muslo');
+    await tester.tap(find.byKey(const ValueKey('study_devices_default')));
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('study_devices_save')));
+    await tester.pumpAndSettle();
+
+    final saved = await AppStudyConfig.loadSaved();
+    expect(saved?.nonWearDevices, ['Muñeca', 'Muslo', 'Tobillo izquierdo', 'Tobillo derecho']);
+    expect(saved?.removableDevices, hasLength(4)); // Los tobillos no son calzado.
+    expect(find.text('Muñeca, Muslo, Tobillo izquierdo, Tobillo derecho'), findsOneWidget);
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home_non_wear')));
+    await tester.pumpAndSettle();
+    final form = tester.widget<NonWearFormScreen>(find.byType(NonWearFormScreen));
+    expect(form.availableDevices, contains('Tobillo derecho'));
+  });
+
+  test('la lista escrita a mano se limpia: comas, vacíos y repetidos', () {
+    expect(AppStudyConfig.parseDevices(' Muñeca, ,muslo , Muslo, Tobillo izquierdo\nTobillo derecho'),
+        ['Muñeca', 'muslo', 'Tobillo izquierdo', 'Tobillo derecho']);
+    expect(AppStudyConfig.parseDevices('  '), isEmpty);
+  });
 }
