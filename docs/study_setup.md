@@ -7,7 +7,8 @@ What the research team does on each phone, and where it is in the app. The parti
 1. **Código de participante**: the REDCap record ID (for example `R4H_001`).
 2. **Conexiones (opcional)**: two cards at the same level, **REDCap** and **Google Drive**, each with **Conectar** and its status (`Sin conectar`, or a summary once connected). Set one, both or none here; they can also be set later (see below).
 3. With REDCap connected, **Descargar la configuración y empezar** reads the participant's `onboarding_config` (Day 0 event): which forms are on and the non-wear devices. If the download fails, the screen says why and **Empezar sin REDCap** lets you choose them on the phone.
-4. Without REDCap, choose the forms, type the devices (`Muñeca, Muslo`) and press **Empezar el estudio**.
+4. Without REDCap, choose the forms, check the devices (proposed: `Muñeca, Muslo, Tobillo izquierdo, Tobillo derecho`, the RUN4HEALTH free-living set; separated by commas) and press **Empezar el estudio**. With REDCap and no `device_1`-`device_4`, the same four are used.
+   - To change the devices later without setting the participant up again: **Ajustes del estudio → Formularios → Dispositivos que lleva** (**Poner los del protocolo** fills in the four). Records already saved keep the device names they had. Shoe sensors (names with «zapato», «calzado», «shoe», «pie») are not listed in «Sin dispositivo»; they are asked about in the cierre del día.
 
 The tutorial (**Cómo usar la app**) opens once after this screen. Go through it with the participant; they can reopen it from the menu → **Ver tutorial**.
 

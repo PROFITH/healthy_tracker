@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (01/12/2026)
+- **Non-wear devices**: the proposed list at set-up is now the RUN4HEALTH free-living set, `Muñeca, Muslo, Tobillo izquierdo, Tobillo derecho` (also when REDCap has no `device_1`-`device_4`).
+- **Ajustes del estudio → Dispositivos que lleva**: the study team changes the device list on the phone without setting the participant up again («Poner los del protocolo» fills in the four). Typed lists drop empty and repeated names.
+
 ### Fixed (10/11/2026)
 - **The home screen had no form buttons** when the participant was set up from REDCap and the `enable_*` fields of `onboarding_config` were left empty: an empty field was read as «No». Now only an explicit «No» (0) turns a form off; empty counts as «Yes», as when starting without REDCap.
 - **Ajustes del estudio → Formularios**: the study team turns Comida, Sueño, Actividad and Sin dispositivo on or off on the phone, without setting the participant up again.

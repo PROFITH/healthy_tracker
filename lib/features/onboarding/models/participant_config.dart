@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import '../../../core/constants/app_config.dart';
+
 class ParticipantConfig {
   final String recordId;
   final String motherProject;
@@ -75,7 +77,7 @@ class ParticipantConfig {
       enableNonWear: _yes(json['enable_non_wear']),
       enableGeneric: _yes(json['enable_generic']),
       assignedActivities: activities,
-      assignedDevices: devices.isNotEmpty ? devices : ['Muñeca', 'Muslo'],
+      assignedDevices: devices.isNotEmpty ? devices : AppStudyConfig.defaultDevices,
       prefilledMeals: meals,
     );
   }

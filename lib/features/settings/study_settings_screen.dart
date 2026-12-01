@@ -90,6 +90,23 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
     widget.onConfigChanged?.call(config);
   }
 
+  /// Cambia la lista de dispositivos sin volver a dar de alta. Los registros
+  /// ya guardados se quedan con el nombre que tenían.
+  Future<void> _editDevices() async {
+    final text = await showDialog<String>(
+      context: context,
+      builder: (_) => _DevicesDialog(initial: _config.nonWearDevices.join(', ')),
+    );
+    if (text == null || !mounted) return;
+    final devices = AppStudyConfig.parseDevices(text);
+    // Sin dispositivos no tiene sentido «Sin dispositivo»: se apaga.
+    await _saveForms(_config.withForms(devices: devices, nonWear: devices.isEmpty ? false : null));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(devices.isEmpty ? 'Sin dispositivos: «Sin dispositivo» queda apagado.' : 'Dispositivos guardados.'),
+    ));
+  }
+
   Widget _formSwitch(String key, IconData icon, Color color, String title, bool value, ValueChanged<bool>? onChanged,
           {String? subtitle}) =>
       SwitchListTile(
@@ -181,8 +198,16 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
                       ? null
                       : (on) => _saveForms(_config.withForms(nonWear: on)),
                   subtitle: _config.nonWearDevices.isEmpty
-                      ? 'Sin dispositivos apuntados al dar de alta'
+                      ? 'Sin dispositivos: añádelos abajo para activarlo'
                       : _config.nonWearDevices.join(', '),
+                ),
+                ListTile(
+                  key: const ValueKey('study_devices_edit'),
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('Dispositivos que lleva'),
+                  subtitle: const Text('Los que salen en «Sin dispositivo» y en el cierre del día'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _editDevices,
                 ),
               ],
             ),
@@ -328,4 +353,62 @@ class _StudySettingsScreenState extends State<StudySettingsScreen> {
       ),
     );
   }
+}
+
+/// Diálogo de los dispositivos: es dueño de su campo de texto, que se libera
+/// cuando el diálogo termina de cerrarse.
+class _DevicesDialog extends StatefulWidget {
+  final String initial;
+  const _DevicesDialog({required this.initial});
+
+  @override
+  State<_DevicesDialog> createState() => _DevicesDialogState();
+}
+
+class _DevicesDialogState extends State<_DevicesDialog> {
+  late final TextEditingController _controller = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Dispositivos que lleva'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              key: const ValueKey('study_devices_field'),
+              controller: _controller,
+              autofocus: true,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                helperText: 'Separados por comas.',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                key: const ValueKey('study_devices_default'),
+                onPressed: () => _controller.text = AppStudyConfig.defaultDevices.join(', '),
+                child: const Text('Poner los del protocolo'),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancelar')),
+          FilledButton(
+            key: const ValueKey('study_devices_save'),
+            onPressed: () => Navigator.of(context).pop(_controller.text),
+            child: const Text('Guardar'),
+          ),
+        ],
+      );
 }
