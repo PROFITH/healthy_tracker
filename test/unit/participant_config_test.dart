@@ -23,4 +23,26 @@ void main() {
     expect(config.enableGeneric, isTrue);
     expect(config.enableNonWear, isFalse);
   });
+
+  test('hasta seis dispositivos de vida libre (los rellena lab_protocol_timer)', () {
+    final config = ParticipantConfig.fromRedcapJson({
+      'record_id': 'R4H_999',
+      'device_1': 'Muñeca no dominante',
+      'ref_dispositivo1': 'Parmay Matrix · nº M-22 · matrix_wnd',
+      'device_2': 'Muslo',
+      'device_3': 'Tobillo, izquierda',
+      'device_4': 'Tobillo, derecha',
+      'device_5': 'Pecho',
+      'device_6': 'Brazo',
+      'devices_free_living': 'Parmay Matrix | Muñeca no dominante | matrix_wnd | nº M-22',
+    });
+    expect(config.assignedDevices, [
+      'Muñeca no dominante',
+      'Muslo',
+      'Tobillo, izquierda',
+      'Tobillo, derecha',
+      'Pecho',
+      'Brazo',
+    ]);
+  });
 }

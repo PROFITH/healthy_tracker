@@ -9,9 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-01
+
 ### Changed (01/12/2026)
-- **Non-wear devices**: the proposed list at set-up is now the RUN4HEALTH free-living set, `Muñeca, Muslo, Tobillo izquierdo, Tobillo derecho` (also when REDCap has no `device_1`-`device_4`).
+- **Non-wear devices**: the proposed list at set-up is now the RUN4HEALTH free-living set, `Muñeca, Muslo, Tobillo izquierdo, Tobillo derecho` (also when REDCap has none of `device_1`-`device_6`).
 - **Ajustes del estudio → Dispositivos que lleva**: the study team changes the device list on the phone without setting the participant up again («Poner los del protocolo» fills in the four). Typed lists drop empty and repeated names.
+
+### Added (12/11/2026)
+- **Up to six non-wear devices** from `onboarding_config` (`device_5`, `device_6`, dictionary v10). lab_protocol_timer 1.5.0 fills `device_1`-`device_6` and their references at the end of the Day 0 visit, so they are no longer typed in REDCap.
+
+### Build
+- Android builds with Gradle 9.3.1 and Android Gradle plugin 9.1.1 (the minimum of the current Flutter stable); the unsigned iOS .ipa is also attached when a release is made by hand.
+
+## [1.0.1] - 2026-11-11
 
 ### Fixed (10/11/2026)
 - **The home screen had no form buttons** when the participant was set up from REDCap and the `enable_*` fields of `onboarding_config` were left empty: an empty field was read as «No». Now only an explicit «No» (0) turns a form off; empty counts as «Yes», as when starting without REDCap.

@@ -44,9 +44,9 @@ class ParticipantConfig {
       }
     }
 
-    // 2. Extraer dispositivos asignados desde device_1 ... device_4
+    // 2. Extraer dispositivos asignados desde device_1 ... device_6 (5 y 6 desde el diccionario v10)
     final List<String> devices = [];
-    for (int i = 1; i <= 4; i++) {
+    for (int i = 1; i <= 6; i++) {
       final dev = json['device_$i']?.toString().trim();
       if (dev != null && dev.isNotEmpty) {
         devices.add(dev);

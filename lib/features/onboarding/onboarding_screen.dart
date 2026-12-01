@@ -20,7 +20,7 @@ class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
   /// Dispositivos que se proponen sin REDCap (los mismos que sin
-  /// `device_1..4` en REDCap).
+  /// `device_1..6` en REDCap).
   static const defaultDevices = AppStudyConfig.defaultDevices;
 
   @override
