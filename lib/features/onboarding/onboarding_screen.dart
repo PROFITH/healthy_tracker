@@ -332,7 +332,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             controller: _idController,
             decoration: const InputDecoration(
               labelText: 'Código de participante',
-              hintText: 'Ejemplo: R4H_001',
+              hintText: 'Ejemplo: R4H001',
               border: OutlineInputBorder(),
               prefixIcon: Icon(Icons.person_pin),
             ),
