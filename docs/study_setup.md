@@ -4,7 +4,7 @@ What the research team does on each phone, and where it is in the app. The parti
 
 ## First screen («Empezar el estudio»)
 
-1. **Código de participante**: the REDCap record ID (for example `R4H_001`).
+1. **Código de participante**: the participant's code, which is the REDCap record ID: the prefix of the study and a number of three digits, with nothing between them (for example `R4H001`). It is the same code as in lab_protocol_timer, in the folders and in the file names. With REDCap connected the record must already exist: a code written another way (`R4H_001`, `1`) is another record, and the screen says it could not be found.
 2. **Conexiones (opcional)**: two cards at the same level, **REDCap** and **Google Drive**, each with **Conectar** and its status (`Sin conectar`, or a summary once connected). Set one, both or none here; they can also be set later (see below).
 3. With REDCap connected, **Descargar la configuración y empezar** reads the participant's `onboarding_config` (Day 0 event): which forms are on and the non-wear devices. If the download fails, the screen says why and **Empezar sin REDCap** lets you choose them on the phone.
 4. Without REDCap, choose the forms, check the devices (proposed: `Muñeca, Muslo, Tobillo izquierdo, Tobillo derecho`, the RUN4HEALTH free-living set; separated by commas) and press **Empezar el estudio**. With REDCap and none of `device_1`-`device_6`, the same four are used.
