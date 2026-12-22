@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (22/12/2026)
+- The version in use (`v1.1.1`) is shown in small print in the bottom left corner of the set-up screen and of the home screen, in a strip of its own that covers nothing.
+
 ## [1.1.0] - 2026-12-01
 
 ### Changed (01/12/2026)

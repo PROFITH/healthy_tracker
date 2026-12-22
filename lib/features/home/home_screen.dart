@@ -12,6 +12,7 @@ import '../../core/network/redcap_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
+import '../../core/widgets/version_footer.dart';
 import '../bed_calibration/bed_calibration_config.dart';
 import '../bed_calibration/bed_calibration_repository.dart';
 import '../bed_calibration/bed_calibration_screen.dart';
@@ -507,6 +508,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
+      bottomNavigationBar: const VersionFooter(),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
