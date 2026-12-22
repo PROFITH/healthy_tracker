@@ -12,16 +12,28 @@ What the research team does on each phone, and where it is in the app. The parti
 
 The tutorial (**Cómo usar la app**) opens once after this screen. Go through it with the participant; they can reopen it from the menu → **Ver tutorial**.
 
+## Automatic sending
+
+The participant does not need to press ⟳. New records go through the connection that is set:
+
+- when the app opens or comes back to the screen, at most every 5 minutes;
+- when a form or a prompt is closed;
+- on Android, about every 3 hours with the app closed and a connection. Android decides the exact moment and spaces it out when the phone is idle or saving battery. A phone where the app was force-stopped in Settings sends nothing until it is opened again.
+
+An iPhone sends only while the app is in use: iOS does not guarantee any background time. The daily prompts already open the app several times a day.
+
+If a sending fails, nobody is told: the records wait on the phone for the next one. **Conexiones** shows when something was last sent.
+
 ## Connections (Ajustes del estudio → Conexiones)
 
 Both routes get the records to REDCap. They are two options at the same level: set the one the study uses, or both.
 
 | | REDCap | Google Drive |
 |---|---|---|
-| For | Phones that can reach REDCap (the UGR's REDCap only answers from the UGR network or its VPN) | Phones that send from home |
+| For | Phones that send straight to REDCap (the UGR's answers from any network) | Studies that keep the REDCap token off the phones |
 | What you need | The API URL (`https://minerva.ugr.es/api/` by default) and the project's API token | The study link (script address + key), pasted or read as a QR code; see [drive_upload.md](drive_upload.md) for the script |
 | Where | **Conectar** on the REDCap card → **Conexión con REDCap**: paste the token, **Probar conexión** (it reads the project and its events), choose the configuration and records events, **Guardar** | **Conectar** on the Google Drive card → **Conexión con Google Drive**: **Escanear el código QR del estudio** or paste the link, **Probar envío** (it must answer with the folder's name), **Guardar** |
-| Who sends | The phone, with ⟳ | The phone when the app opens, after each form or prompt, and with ⟳; then lab_protocol_timer sends the Drive folder to REDCap from a computer with the VPN |
+| Who sends | The phone, by itself and with ⟳ | The phone, by itself and with ⟳; then lab_protocol_timer sends the Drive folder to REDCap from a computer |
 | Turn off | **Quitar token** | **Quitar la conexión con Google Drive** |
 
 What ⟳ does with each combination (the line under the two cards says it):

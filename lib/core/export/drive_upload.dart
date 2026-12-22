@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/ema/ema_repository.dart';
+import '../network/sync_lock.dart';
 import 'records_export.dart';
 
 /// Dirección del script de Google que guarda los archivos en la carpeta de
@@ -133,7 +134,7 @@ class DriveUploadResult {
 }
 
 /// Envío a una carpeta de Google Drive de los registros que no llegan a
-/// REDCap (el de la UGR solo acepta conexiones desde su red o con su VPN).
+/// REDCap directamente desde el móvil.
 ///
 /// El móvil manda lo nuevo, como un archivo de [RecordsExport], al script de
 /// `tools/drive_upload/Code.gs`, que solo sabe guardar archivos en la
@@ -170,7 +171,8 @@ class DriveUpload {
   /// Sube lo que aún no ha salido del móvil, en uno o varios archivos. Lanza
   /// [DriveUploadError] si falla; lo enviado antes del fallo queda marcado.
   static Future<DriveUploadResult> uploadNew(String participantId, {DateTime? now, EmaRepository? repository}) {
-    return _running ??= _upload(participantId, now: now, repository: repository).whenComplete(() => _running = null);
+    return _running ??= SyncLock.run(() => _upload(participantId, now: now, repository: repository))
+        .whenComplete(() => _running = null);
   }
 
   /// Envío automático: si está configurado y el último intento fue hace más

@@ -1,17 +1,17 @@
 # Upload to Google Drive
 
-The UGR's REDCap only accepts connections from the UGR network or its VPN, so the phones cannot send their records from home. With the **Google Drive** connection set up, each phone sends what has not left it yet, with its photos, to a Google Drive folder of the study; lab_protocol_timer sends that folder to REDCap from a computer with the VPN.
+An alternative for studies whose phones should not, or cannot, send to REDCap themselves. With the **Google Drive** connection set up, each phone sends what has not left it yet, with its photos, to a Google Drive folder of the study; lab_protocol_timer sends that folder to REDCap from a computer.
 
 ```
 phone ──HTTPS──▶ Apps Script web app (study account) ──▶ Drive folder / <participant> / healthy_tracker_….json
                                                                 │ Drive for desktop
                                                                 ▼
-                                    lab_protocol_timer «Enviar a REDCap los registros del móvil…» ──VPN──▶ REDCap
+                                    lab_protocol_timer «Enviar a REDCap los registros del móvil…» ──▶ REDCap
 ```
 
 ## What the phone does
 
-- It sends when the app opens or comes back to the foreground (at most every 5 minutes), when a form or a prompt is closed (unless it tried less than 30 seconds before), and with ⟳, which then sends to Drive instead of REDCap and says what went. With nothing new it contacts no one.
+- It sends when the app opens or comes back to the foreground (at most every 5 minutes), when a form or a prompt is closed (unless it tried less than 30 seconds before), on Android about every 3 hours with the app closed, and with ⟳, which then sends to Drive instead of REDCap and says what went. With nothing new it contacts no one.
 - Each upload is one or more files in the [records format](export_format.md), with up to 15 MB of photos and videos each. A record is marked as exported only after the script answers that it saved its file; without internet, or with any error, the records stay on the phone for the next upload and nothing is lost. Photos or videos over 15 MB are left out (their rows go) and come with **Exportar registros a un archivo**.
 - The phone only knows the script's address and a key. The script can only save files in its folder: it cannot list or return them, so the address and the key do not give access to the data. The phone does not need the REDCap token.
 
@@ -35,7 +35,7 @@ On the first screen, or from the home screen menu → **Ajustes del estudio** �
 ## On the computer
 
 1. Install [Google Drive for desktop](https://www.google.com/drive/download/) and sign in with the study account. The folder appears in the Drive unit (on Windows, `G:\Mi unidad\RUN4HEALTH_healthy_tracker`), with one subfolder per participant.
-2. With the VPN on, lab_protocol_timer → **Enviar a REDCap los registros del móvil (healthy_tracker)…** → choose the folder. Every `healthy_tracker_*.json` not yet sent, in any subfolder, goes to REDCap: rows REDCap already has are skipped, photos go to their instance, and each file fully sent is renamed `…_enviado_<date>.json` (also in Drive). A file with an error stays as it was; pressing the button again sends what is missing and repeats nothing.
+2. In lab_protocol_timer → **Enviar a REDCap los registros del móvil (healthy_tracker)…** → choose the folder. Every `healthy_tracker_*.json` not yet sent, in any subfolder, goes to REDCap: rows REDCap already has are skipped, photos go to their instance, and each file fully sent is renamed `…_enviado_<date>.json` (also in Drive). A file with an error stays as it was; pressing the button again sends what is missing and repeats nothing.
 
 Files copied from a phone by cable (**Exportar registros a un archivo**, in `Download/healthy_tracker`) are sent the same way: copy them to any folder and choose it.
 

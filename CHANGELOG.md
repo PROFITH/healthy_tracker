@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added (22/12/2026)
 - The version in use (`v1.1.1`) is shown in small print in the bottom left corner of the set-up screen and of the home screen, in a strip of its own that covers nothing.
+- **Records are sent to REDCap by themselves**, without ⟳: when the app opens or comes back to the screen (at most every 5 minutes), when a form or a prompt is closed and, on Android, about every 3 hours with the app closed and a connection (Android may delay it to save battery). An iPhone sends only while the app is in use. With Google Drive connected they go there, as before, now also with the app closed. The REDCap card in **Conexiones** shows when something was last sent.
+
+### Fixed (22/12/2026)
+- Sending again no longer duplicates rows in REDCap when an earlier answer was lost: a row that is already there keeps its instance.
+- A meal photo that did not reach REDCap because the connection failed is sent again with the next upload (before, its record counted as sent). One that REDCap rejects is not repeated.
+- Documentation: the UGR's REDCap also answers from outside its network, without VPN.
 
 ## [1.1.0] - 2026-12-01
 

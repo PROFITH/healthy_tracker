@@ -12,6 +12,7 @@ import '../../features/ema/morning_watcher.dart';
 import '../../features/onboarding/models/participant_config.dart';
 import 'redcap_client.dart';
 import 'redcap_settings.dart';
+import 'sync_lock.dart';
 
 /// Envíos a REDCap. La dirección, el token y los eventos se leen de
 /// [RedcapSettings] en cada llamada; sin token no se llama a la red y los
@@ -163,10 +164,43 @@ class RedCapService {
     return null;
   }
 
-  /// Obtiene el siguiente número de instancia disponible para el participante en el Día 8.
-  /// Null si REDCap no ha contestado: entonces no se envía nada, porque
+  /// Lo que se compara, además de [matchFields], para saber si una fila que
+  /// se va a enviar ya está en REDCap: dos registros con las mismas horas y
+  /// distinto contenido son registros distintos.
+  static const _contentFields = {
+    '1': ['non_wear_devices', 'non_wear_notes'],
+    '2': ['act_rpe', 'act_notes'],
+    '3': ['sleep_type', 'sleep_quality'],
+    '4': ['meal_description', 'meal_json_data'],
+  };
+
+  static List<String> _keyFields(String type) => [...?matchFields[type], ...?_contentFields[type]];
+
+  static final _dateTime = RegExp(r'^(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2})(:\d{2})?$');
+
+  /// Los campos que identifican la fila, en un texto; null si está vacía.
+  static String? _rowKey(Map<dynamic, dynamic> row) {
+    final type = row['entry_type']?.toString() ?? '';
+    final fields = _keyFields(type);
+    if (fields.isEmpty || (row[fields.first]?.toString() ?? '').isEmpty) return null;
+    String value(String field) {
+      final text = (row[field]?.toString() ?? '').replaceAll('\r\n', '\n').trim();
+      return _dateTime.firstMatch(text)?.group(1)!.replaceAll('T', ' ') ?? text;
+    }
+
+    return [type, for (final field in fields) value(field)].join('\u0001');
+  }
+
+  /// Pone a cada fila de [rows] su `redcap_repeat_instance`. Una fila que ya
+  /// está en REDCap (la respuesta de un envío anterior se perdió, o falló su
+  /// foto) recibe la instancia que tiene, así que repetir un envío no
+  /// duplica; las demás, los números siguientes al último usado.
+  ///
+  /// False si REDCap no ha contestado: entonces no se envía nada, porque
   /// empezar por la 1 sobrescribiría las instancias que ya hay.
-  static Future<int?> _getNextInstanceNumber(String participantId) async {
+  static Future<bool> _assignInstances(String participantId, List<Map<String, dynamic>> rows) async {
+    final types = {for (final row in rows) row['entry_type'].toString()};
+    final fields = {'record_id', 'entry_type', for (final type in types) ..._keyFields(type)}.toList();
     try {
       final response = await _post({
         'content': 'record',
@@ -174,56 +208,63 @@ class RedCapService {
         'type': 'flat',
         'records[0]': participantId,
         if (_settings.recordsEvent.isNotEmpty) 'events[0]': _settings.recordsEvent,
-        'fields[0]': 'record_id',
-        'fields[1]': 'entry_type', // Clave del formulario
+        for (var i = 0; i < fields.length; i++) 'fields[$i]': fields[i],
         'returnFormat': 'json',
       }, const Duration(seconds: 30));
 
-      debugPrint('Consulta instancias REDCap [${response.statusCode}]: ${response.body}');
+      debugPrint('Consulta instancias REDCap [${response.statusCode}]');
+      if (response.statusCode != 200) return false;
 
-      if (response.statusCode == 200) {
-        final List<dynamic> data = jsonDecode(response.body);
-        int maxInstance = 0;
-        int nonEmptyRowCount = 0;
-
-        for (var item in data) {
-          // 1. Detección directa por clave 'redcap_repeat_instance'
-          final inst = item['redcap_repeat_instance'];
-          if (inst != null && inst.toString().isNotEmpty) {
-            final int? numInst = int.tryParse(inst.toString());
-            if (numInst != null && numInst > maxInstance) {
-              maxInstance = numInst;
-            }
-          }
-
-          // 2. Conteo de filas con datos reales en el instrumento
-          if (item['entry_type'] != null && item['entry_type'].toString().isNotEmpty) {
-            nonEmptyRowCount++;
-          }
+      // UTF-8 aunque la respuesta no lo diga: se comparan textos con tildes.
+      final List<dynamic> data = jsonDecode(utf8.decode(response.bodyBytes));
+      int maxInstance = 0;
+      int nonEmptyRowCount = 0;
+      final existing = <String, List<int>>{};
+      for (final item in data) {
+        final instance = int.tryParse(item['redcap_repeat_instance']?.toString() ?? '');
+        if (instance != null) {
+          if (instance > maxInstance) maxInstance = instance;
+          final key = _rowKey(item as Map);
+          if (key != null) (existing[key] ??= []).add(instance);
         }
-
-        // Si REDCap omitió la clave pero hay filas con datos, el número de instancias es al menos el conteo de filas
-        if (maxInstance == 0 && nonEmptyRowCount > 0) {
-          maxInstance = nonEmptyRowCount;
-        }
-
-        final next = maxInstance + 1;
-        debugPrint('Próxima instancia calculada: $next (Máxima existente: $maxInstance)');
-        return next;
+        if ((item['entry_type']?.toString() ?? '').isNotEmpty) nonEmptyRowCount++;
       }
+      // Si REDCap omitió la instancia pero hay filas con datos, hay al menos
+      // tantas instancias como filas.
+      if (maxInstance == 0) maxInstance = nonEmptyRowCount;
+
+      for (final row in rows) {
+        final same = existing[_rowKey(row)];
+        row['redcap_repeat_instance'] = same == null || same.isEmpty ? ++maxInstance : same.removeAt(0);
+      }
+      return true;
     } catch (e) {
-      debugPrint('Error al consultar última instancia: $e');
+      debugPrint('Error al consultar las instancias: $e');
+      return false;
     }
-    return null;
   }
 
   /// 2. SINCRONIZACIÓN: Envía todos los registros SQLite locales pendientes al formulario 'healthy_tracker' del Día 8
-  static Future<Map<String, int>> syncAllData(String participantId) async {
+  ///
+  /// Lo llaman ⟳ y los envíos automáticos (`AutoSync`): si ya hay un envío en
+  /// marcha, espera al mismo resultado en vez de empezar otro.
+  static Future<Map<String, int>> syncAllData(String participantId) {
     // Sin token, nada sale del móvil: los registros esperan con is_synced = 0.
     if (!_settings.hasToken) {
-      return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0, 'cooper': 0};
+      return Future.value(
+        {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': 0, 'bed': 0, 'cooper': 0},
+      );
     }
+    return _running ??= SyncLock.run(() async {
+      final counts = await _syncAll(participantId);
+      if (counts.values.any((n) => n > 0)) await _settings.markSent(DateTime.now());
+      return counts;
+    }).whenComplete(() => _running = null);
+  }
 
+  static Future<Map<String, int>>? _running;
+
+  static Future<Map<String, int>> _syncAll(String participantId) async {
     lastError = null;
     int syncedNonWear = 0;
     int syncedGeneric = 0;
@@ -260,33 +301,15 @@ class RedCapService {
       return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed, 'cooper': syncedCooper};
     }
 
-    final firstInstance = await _getNextInstanceNumber(participantId);
-    if (firstInstance == null) {
+    final nonWearRows = [for (final log in nonWearLogs) logRecord('non_wear_logs', participantId, log)];
+    final activityRows = [for (final log in activityLogs) logRecord('generic_activity_logs', participantId, log)];
+    final sleepingRows = [for (final log in sleepingLogs) logRecord('sleeping_logs', participantId, log)];
+    final eatingRows = [for (final log in eatingLogs) logRecord('eating_logs', participantId, log)];
+    final payload = [...nonWearRows, ...activityRows, ...sleepingRows, ...eatingRows];
+    if (!await _assignInstances(participantId, payload)) {
       return {'non_wear': 0, 'generic': 0, 'sleeping': 0, 'eating': 0, 'ema': syncedEma, 'bed': syncedBed, 'cooper': syncedCooper};
     }
-    int currentInstance = firstInstance;
-    final List<Map<String, dynamic>> payload = [];
-
-    final Map<int, int> eatingIdToInstanceMap = {};
-    final Map<int, int> genericIdToInstanceMap = {};
-
-    for (var log in nonWearLogs) {
-      payload.add({...logRecord('non_wear_logs', participantId, log), 'redcap_repeat_instance': currentInstance++});
-    }
-    for (var log in activityLogs) {
-      genericIdToInstanceMap[log['id'] as int] = currentInstance;
-      payload.add({
-        ...logRecord('generic_activity_logs', participantId, log),
-        'redcap_repeat_instance': currentInstance++,
-      });
-    }
-    for (var log in sleepingLogs) {
-      payload.add({...logRecord('sleeping_logs', participantId, log), 'redcap_repeat_instance': currentInstance++});
-    }
-    for (var log in eatingLogs) {
-      eatingIdToInstanceMap[log['id'] as int] = currentInstance;
-      payload.add({...logRecord('eating_logs', participantId, log), 'redcap_repeat_instance': currentInstance++});
-    }
+    int instanceOf(Map<String, dynamic> row) => row['redcap_repeat_instance'] as int;
 
     if (payload.isNotEmpty) {
       try {
@@ -325,31 +348,24 @@ class RedCapService {
               syncedNonWear = nonWearLogs.length;
             }
 
-            // 2. Subir vídeos y confirmar Generic Activity
+            // 2. Subir vídeos y confirmar Generic Activity. Un registro cuyo
+            // archivo no llegó por la red sigue pendiente: el siguiente envío
+            // lo reconoce en REDCap y vuelve a intentar solo su archivo.
             if (activityLogs.isNotEmpty) {
-              for (var log in activityLogs) {
-                final localId = log['id'] as int;
-                final String? videoPath = log['video_path'] as String?;
-                final int? targetInstance = genericIdToInstanceMap[localId];
-
-                debugPrint('Revisando vídeo de actividad #$localId -> Ruta: "$videoPath", Instancia: $targetInstance');
-
-                if (videoPath != null && videoPath.trim().isNotEmpty && targetInstance != null) {
-                  final file = File(videoPath.trim());
-                  if (await file.exists()) {
-                    final uploaded = await _uploadVideoToRedCap(
+              final done = <Map<String, Object?>>[];
+              for (var i = 0; i < activityLogs.length; i++) {
+                final file = await _fileAt(activityLogs[i]['video_path']);
+                if (file == null ||
+                    await _uploadVideoToRedCap(
                       recordId: participantId,
-                      instanceNumber: targetInstance,
+                      instanceNumber: instanceOf(activityRows[i]),
                       videoFile: file,
-                    );
-                    debugPrint('Resultado subida vídeo #$localId: $uploaded');
-                  } else {
-                    debugPrint('El archivo de vídeo no existe en el almacenamiento: ${file.path}');
-                  }
+                    )) {
+                  done.add(activityLogs[i]);
                 }
               }
-              await _markSynced(db, 'generic_activity_logs', activityLogs);
-              syncedGeneric = activityLogs.length;
+              await _markSynced(db, 'generic_activity_logs', done);
+              syncedGeneric = done.length;
             }
 
             // 3. Confirmar Sleeping
@@ -358,26 +374,22 @@ class RedCapService {
               syncedSleeping = sleepingLogs.length;
             }
 
-            // 4. Subir fotos y confirmar Eating
+            // 4. Subir fotos y confirmar Eating, igual que los vídeos
             if (eatingLogs.isNotEmpty) {
-              for (var log in eatingLogs) {
-                final localId = log['id'] as int;
-                final String? imgPath = log['image_path'] as String?;
-                final int? targetInstance = eatingIdToInstanceMap[localId];
-
-                if (imgPath != null && imgPath.trim().isNotEmpty && targetInstance != null) {
-                  final file = File(imgPath.trim());
-                  if (await file.exists()) {
+              final done = <Map<String, Object?>>[];
+              for (var i = 0; i < eatingLogs.length; i++) {
+                final file = await _fileAt(eatingLogs[i]['image_path']);
+                if (file == null ||
                     await _uploadImageToRedCap(
                       recordId: participantId,
-                      instanceNumber: targetInstance,
+                      instanceNumber: instanceOf(eatingRows[i]),
                       imageFile: file,
-                    );
-                  }
+                    )) {
+                  done.add(eatingLogs[i]);
                 }
               }
-              await _markSynced(db, 'eating_logs', eatingLogs);
-              syncedEating = eatingLogs.length;
+              await _markSynced(db, 'eating_logs', done);
+              syncedEating = done.length;
             }
           }
         } else {
@@ -413,13 +425,8 @@ class RedCapService {
       final prompts = await repo.pendingSync();
       if (prompts.isEmpty) return 0;
 
-      final firstInstance = await _getNextInstanceNumber(participantId);
-      if (firstInstance == null) return 0;
-      int currentInstance = firstInstance;
-      final payload = [
-        for (final prompt in prompts)
-          buildEmaRecord(participantId, prompt, currentInstance++),
-      ];
+      final payload = [for (final prompt in prompts) buildEmaRecord(participantId, prompt)];
+      if (!await _assignInstances(participantId, payload)) return 0;
 
       debugPrint('Enviando ${payload.length} avisos EMA a REDCap...');
       final response = await _post({
@@ -466,13 +473,8 @@ class RedCapService {
       final db = await DatabaseHelper.instance.database;
       final rows = await db.query(table, where: pendingWhere, orderBy: 'start_time');
       if (rows.isEmpty) return 0;
-      final firstInstance = await _getNextInstanceNumber(participantId);
-      if (firstInstance == null) return 0;
-      var instance = firstInstance;
-      final payload = [
-        for (final row in rows)
-          {...logRecord(table, participantId, row), 'redcap_repeat_instance': instance++},
-      ];
+      final payload = [for (final row in rows) logRecord(table, participantId, row)];
+      if (!await _assignInstances(participantId, payload)) return 0;
       final response = await _post({
         'content': 'record',
         'format': 'json',
@@ -682,7 +684,18 @@ class RedCapService {
     return (field: field, path: path);
   }
 
-  /// Subida de videos a REDCap (campo act_video)
+  /// El archivo de un registro, o null si no tiene o ya no está en el móvil.
+  static Future<File?> _fileAt(Object? path) async {
+    final text = path?.toString().trim() ?? '';
+    if (text.isEmpty) return null;
+    final file = File(text);
+    if (await file.exists()) return file;
+    debugPrint('El archivo no existe en el almacenamiento: $text');
+    return null;
+  }
+
+  /// Subida de videos a REDCap (campo act_video). False solo si no llegó a
+  /// REDCap (sin red); lo que REDCap rechaza no se repite.
   static Future<bool> _uploadVideoToRedCap({
     required String recordId,
     required int instanceNumber,
@@ -698,7 +711,7 @@ class RedCapService {
 
       if (!fileExists || fileSize == 0) {
         debugPrint('    [ERROR] El archivo de vídeo no existe o está vacío.');
-        return false;
+        return true;
       }
 
       var request = http.MultipartRequest('POST', Uri.parse(_settings.url));
@@ -731,7 +744,7 @@ class RedCapService {
         return true;
       } else {
         debugPrint('    [FALLO] REDCap rechazó el archivo: ${response.body}');
-        return false;
+        return true;
       }
     } catch (e, stack) {
       debugPrint('    [EXCEPCIÓN] Error crítico al subir vídeo: $e');
@@ -740,6 +753,8 @@ class RedCapService {
     }
   }
 
+  /// Subida de la foto de una comida (campo meal_photo). False solo si no
+  /// llegó a REDCap; lo que REDCap rechaza no se repite.
   static Future<bool> _uploadImageToRedCap({
     required String recordId,
     required int instanceNumber,
@@ -767,7 +782,7 @@ class RedCapService {
       var response = await _send(request, const Duration(minutes: 5));
 
       debugPrint('REDCap Upload Photo (Instancia $instanceNumber) Status [${response.statusCode}]: ${response.body}');
-      return response.statusCode == 200;
+      return true;
     } catch (e) {
       debugPrint('Excepción al subir imagen: $e');
       return false;

@@ -4,7 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../core/export/drive_upload.dart';
+import '../../core/network/auto_sync.dart';
 import '../forms/eating/eating_form_screen.dart';
 import '../forms/sleeping/sleeping_form_screen.dart';
 import 'ema_config.dart';
@@ -42,8 +42,8 @@ Future<void> openEmaPrompt(
   // La notificación se queda en la barra hasta que el aviso se contesta.
   final after = await (repository ?? EmaRepository()).getById(promptId);
   if (after == null || after.status != EmaStatus.scheduled) await EmaService.dismissNotification(promptId);
-  // Lo respondido sale cuanto antes hacia Google Drive, si está configurado.
-  unawaited(DriveUpload.maybeUpload(prompt.participantId, minInterval: const Duration(seconds: 30)));
+  // Lo respondido sale cuanto antes por la conexión configurada.
+  unawaited(AutoSync.maybeSend(prompt.participantId, minInterval: AutoSync.afterFormInterval));
 }
 
 /// Periodo previo configurado para el participante (30 min si no consta).

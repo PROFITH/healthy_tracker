@@ -14,6 +14,9 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Con la app viva, el envío programado lo hace ella.
+        BackgroundSync.appChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BackgroundSync.CHANNEL)
+        BackgroundSync.schedule(this)
         launchPayload = intent?.getStringExtra(MorningWatcher.EXTRA_PAYLOAD)
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "healthy_tracker/morning").apply {
             setMethodCallHandler { call, result ->
@@ -107,6 +110,11 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        BackgroundSync.appChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onNewIntent(intent: Intent) {
