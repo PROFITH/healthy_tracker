@@ -30,11 +30,11 @@ class ConnectionTiles extends StatelessWidget {
   static String note({required bool redcap, required bool drive}) {
     if (drive) {
       return redcap
-          ? 'Los registros salen a Google Drive (al abrir la app y con [sync]); lab_protocol_timer los pasa a '
-              'REDCap desde el ordenador.'
-          : 'Los registros salen a Google Drive al abrir la app y con [sync].';
+          ? 'Los registros salen solos a Google Drive varias veces al día y con [sync]; lab_protocol_timer los pasa '
+              'a REDCap desde el ordenador.'
+          : 'Los registros salen solos a Google Drive varias veces al día y con [sync].';
     }
-    if (redcap) return 'Los registros se envían a REDCap con [sync].';
+    if (redcap) return 'Los registros se envían solos a REDCap varias veces al día y con [sync].';
     return 'Sin conexión, los registros se guardan solo en este móvil (se pueden exportar a un archivo).';
   }
 
@@ -87,7 +87,11 @@ class ConnectionTiles extends StatelessWidget {
           icon: Icons.cloud_outlined,
           name: 'REDCap',
           connected: redcap.hasToken,
-          status: redcap.hasToken ? redcap.summary : 'Sin conectar',
+          status: !redcap.hasToken
+              ? 'Sin conectar'
+              : redcap.lastSent == null
+                  ? redcap.summary
+                  : '${redcap.summary} · último envío ${_when(redcap.lastSent!)}',
           onTap: () => _open(context, RedcapSettingsScreen()),
         ),
         const SizedBox(height: 8),

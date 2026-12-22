@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'core/constants/app_config.dart';
 import 'core/database/database_helper.dart';
 import 'core/export/drive_upload.dart';
+import 'core/network/auto_sync.dart';
 import 'core/network/redcap_settings.dart';
 import 'core/services/notification_service.dart';
 import 'core/storage/app_files.dart';
@@ -37,6 +38,8 @@ void main() async {
   await RedcapSettings.instance.load();
   // Envío a Google Drive configurado en la app (opcional)
   await DriveUploadSettings.instance.load();
+  // Envío programado varias veces al día (Android)
+  AutoSync.init();
   // Tema claro u oscuro elegido por el participante
   await AppTheme.load();
   final String? savedConfigJson = prefs.getString('saved_study_config');

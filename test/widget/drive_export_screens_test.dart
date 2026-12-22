@@ -151,7 +151,7 @@ void main() {
       expect(find.byType(DriveUploadScreen), findsNothing);
       expect(find.text('Conectado · aún no se ha enviado nada'), findsOneWidget);
       expect(find.text('Cambiar'), findsOneWidget);
-      expect(find.textContaining('salen a Google Drive'), findsOneWidget);
+      expect(find.textContaining('salen solos a Google Drive'), findsOneWidget);
       expect(DriveUploadSettings.instance.url, scriptUrl);
       expect(DriveUploadSettings.instance.key, studyKey);
       expect((await SharedPreferences.getInstance()).getString('drive_upload_url'), scriptUrl);

@@ -7,11 +7,13 @@ import 'package:flutter/material.dart';
 import '../../core/constants/app_config.dart';
 import '../../core/database/database_helper.dart';
 import '../../core/export/drive_upload.dart';
+import '../../core/network/auto_sync.dart';
 import '../../core/network/redcap_service.dart';
 import '../../core/network/redcap_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
+import '../../core/widgets/version_footer.dart';
 import '../bed_calibration/bed_calibration_config.dart';
 import '../bed_calibration/bed_calibration_repository.dart';
 import '../bed_calibration/bed_calibration_screen.dart';
@@ -65,7 +67,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // Con el envío a Google Drive, lo nuevo sale al abrir la app.
+    // Lo nuevo sale al abrir la app, sin esperar a ⟳.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _upload();
       _refreshToday();
@@ -94,12 +96,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Envía a Google Drive lo nuevo, si está configurado; tras guardar un
-  /// formulario, aunque haga poco del último envío.
+  /// Envía lo nuevo por la conexión configurada; tras guardar un formulario,
+  /// aunque haga poco del último envío.
   void _upload({bool afterForm = false}) {
-    unawaited(DriveUpload.maybeUpload(
+    unawaited(AutoSync.maybeSend(
       _config.participantId,
-      minInterval: afterForm ? const Duration(seconds: 30) : DriveUpload.autoInterval,
+      minInterval: afterForm ? AutoSync.afterFormInterval : AutoSync.interval,
     ));
   }
 
@@ -507,6 +509,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
       ),
+      bottomNavigationBar: const VersionFooter(),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [

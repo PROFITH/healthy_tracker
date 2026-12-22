@@ -1,6 +1,6 @@
 # Records file (`healthy_tracker_export`)
 
-The UGR's REDCap only accepts connections from the UGR network or its VPN, so a participant's phone cannot send from home. The phone can instead write its records to a file, which reaches a computer either through the study's Google Drive folder ([drive_upload.md](drive_upload.md)) or by cable (home screen menu → **Ajustes del estudio** → **Exportar registros a un archivo**). lab_protocol_timer then sends the file to REDCap with **Enviar a REDCap los registros del móvil (healthy_tracker)…**.
+Besides sending them straight to REDCap, the phone can write its records to a file, which reaches a computer either through the study's Google Drive folder ([drive_upload.md](drive_upload.md)) or by cable (home screen menu → **Ajustes del estudio** → **Exportar registros a un archivo**). lab_protocol_timer then sends the file to REDCap with **Enviar a REDCap los registros del móvil (healthy_tracker)…**.
 
 ## What goes in a file
 
@@ -18,13 +18,13 @@ The UGR's REDCap only accepts connections from the UGR network or its VPN, so a 
 {
   "format": "healthy_tracker_export",
   "version": 1,
-  "participant_id": "R4H_001",
+  "participant_id": "R4H001",
   "created": "2026-10-28T10:15:03.000+01:00",
   "instrument": "healthy_tracker",
   "type_field": "entry_type",
   "match_fields": {"1": ["non_wear_start", "non_wear_end"], "...": []},
   "counts": {"non_wear": 0, "generic": 0, "sleeping": 1, "eating": 1, "ema": 1, "bed": 0, "cooper": 0},
-  "rows": [{"record_id": "R4H_001", "redcap_event_name": "da_8__visita_final_arm_1",
+  "rows": [{"record_id": "R4H001", "redcap_event_name": "da_8__visita_final_arm_1",
             "redcap_repeat_instrument": "healthy_tracker", "entry_type": "4", "meal_time": "2026-10-27 14:05:00", "...": "..."}],
   "files": [{"row": 0, "field": "meal_photo", "name": "comida_20261027_140512.jpg", "size": 482113, "data": "<base64>"}],
   "missing_files": [{"row": 3, "field": "meal_photo", "path": "/data/user/0/…/scaled_1234.jpg"}],
