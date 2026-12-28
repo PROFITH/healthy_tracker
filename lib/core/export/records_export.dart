@@ -54,8 +54,7 @@ class RecordsExportResult {
 }
 
 /// Registros del móvil en un archivo, para enviarlos a REDCap desde el
-/// ordenador con lab_protocol_timer cuando el móvil no llega a REDCap (el de
-/// la UGR solo acepta conexiones desde su red o con su VPN).
+/// ordenador con lab_protocol_timer cuando el móvil no llega a REDCap.
 ///
 /// El archivo (formato en `docs/export_format.md`) lleva las filas como las
 /// enviaría ⟳, sin número de instancia, y las fotos y los vídeos en base64.

@@ -31,9 +31,8 @@ class RedcapSettings {
 
   static const String _buildUrl = String.fromEnvironment(
     'REDCAP_URL',
-    // La dirección que da la UGR para su REDCap. Solo acepta conexiones desde
-    // la red de la UGR o con su VPN (redcap.ugr.es ni siquiera existe fuera),
-    // así que desde casa el móvil no puede enviar.
+    // La dirección que da la UGR para su REDCap. Responde también
+    // desde fuera de la red de la UGR.
     defaultValue: 'https://minerva.ugr.es/api/',
   );
   static const String _buildToken = String.fromEnvironment('REDCAP_TOKEN', defaultValue: '');
@@ -48,6 +47,7 @@ class RedcapSettings {
   static const String _configEventKey = 'redcap_config_event';
   static const String _recordsEventKey = 'redcap_records_event';
   static const String _projectTitleKey = 'redcap_project_title';
+  static const String _lastSentKey = 'redcap_last_sent';
 
   /// Valores de la compilación, para cuando no hay nada guardado.
   final String fallbackUrl;
@@ -58,6 +58,7 @@ class RedcapSettings {
   String? _configEvent;
   String? _recordsEvent;
   String? _projectTitle;
+  DateTime? _lastSent;
 
   String get url => _url ?? fallbackUrl;
 
@@ -72,6 +73,9 @@ class RedcapSettings {
   String get projectTitle => _projectTitle ?? '';
 
   bool get hasToken => token.isNotEmpty;
+
+  /// Último envío de registros que REDCap confirmó.
+  DateTime? get lastSent => _lastSent;
 
   /// El token viene de `--dart-define`, no se puso en la app.
   bool get tokenFromBuild => _token == null && fallbackToken.isNotEmpty;
@@ -100,6 +104,7 @@ class RedcapSettings {
       _configEvent = prefs.getString(_configEventKey);
       _recordsEvent = prefs.getString(_recordsEventKey);
       _projectTitle = prefs.getString(_projectTitleKey);
+      _lastSent = DateTime.tryParse(prefs.getString(_lastSentKey) ?? '');
     } catch (e) {
       debugPrint('No se pudo leer la conexión con REDCap: $e');
     }
@@ -130,6 +135,27 @@ class RedcapSettings {
     _configEvent = values[_configEventKey];
     _recordsEvent = values[_recordsEventKey];
     _projectTitle = values[_projectTitleKey] ?? _projectTitle;
+  }
+
+  Future<void> markSent(DateTime when) async {
+    _lastSent = when;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_lastSentKey, when.toIso8601String());
+    } catch (e) {
+      debugPrint('No se pudo guardar la hora del envío a REDCap: $e');
+    }
+  }
+
+  /// Lee la hora del último envío, que pudo hacerse en segundo plano.
+  Future<void> reloadLastSent() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      _lastSent = DateTime.tryParse(prefs.getString(_lastSentKey) ?? '');
+    } catch (e) {
+      debugPrint('No se pudo leer la hora del envío a REDCap: $e');
+    }
   }
 
   /// «Quitar token»: deja la app sin REDCap, también si la compilación

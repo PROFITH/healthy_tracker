@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:healthy_tracker/core/constants/app_config.dart';
 import 'package:healthy_tracker/core/database/database_helper.dart';
+import 'package:healthy_tracker/core/network/auto_sync.dart';
 import 'package:healthy_tracker/core/network/redcap_service.dart';
 import 'package:healthy_tracker/core/network/redcap_settings.dart';
 import 'package:healthy_tracker/features/home/home_screen.dart';
@@ -48,7 +49,11 @@ void main() {
     await databaseFactory.setDatabasesPath(Directory.systemTemp.createTempSync('redcap_screens_db').path);
   });
 
+  // Aquí se prueba ⟳: que no se adelante el envío automático.
+  setUp(() => AutoSync.enabled = false);
+
   tearDown(() {
+    AutoSync.enabled = true;
     RedCapService.client = null;
     RedCapService.lastError = null;
     RedcapSettings.instance = RedcapSettings();

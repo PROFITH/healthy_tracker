@@ -8,6 +8,7 @@ import '../../core/network/redcap_settings.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/redcap_error_text.dart';
 import '../../core/widgets/text_with_icons.dart';
+import '../../core/widgets/version_footer.dart';
 import '../ema/ema_config.dart';
 import '../ema/ema_service.dart';
 import '../home/home_screen.dart';
@@ -310,6 +311,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
         backgroundColor: AppTheme.seed,
         foregroundColor: Colors.white,
       ),
+      bottomNavigationBar: const VersionFooter(),
       body: ListView(
         padding: const EdgeInsets.all(24.0),
         children: [
@@ -332,7 +334,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
             controller: _idController,
             decoration: const InputDecoration(
               labelText: 'Código de participante',
-              hintText: 'Ejemplo: R4H_001',
+              hintText: 'Ejemplo: R4H001',
               border: OutlineInputBorder(),
               prefixIcon: Icon(Icons.person_pin),
             ),

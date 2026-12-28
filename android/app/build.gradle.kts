@@ -49,4 +49,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+    // Envío en segundo plano (BackgroundSync.kt).
+    implementation("androidx.work:work-runtime:2.11.2")
+    implementation("androidx.concurrent:concurrent-futures:1.3.0")
 }
