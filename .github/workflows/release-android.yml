@@ -17,6 +17,10 @@ on:
       tag:
         description: 'Tag of the release (e.g. v1.0.0); created on this commit if it does not exist'
         required: true
+      prerelease:
+        description: 'Pre-release: to be tried before it replaces the latest release'
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -64,6 +68,8 @@ jobs:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
           target_commitish: ${{ github.sha }}
           name: healthy_tracker ${{ github.event.inputs.tag || github.ref_name }}
+          prerelease: ${{ github.event_name == 'workflow_dispatch' && inputs.prerelease }}
+          make_latest: ${{ (github.event_name == 'workflow_dispatch' && inputs.prerelease) && 'false' || 'true' }}
           body: Android APK. On the phone, allow installing from this source; then, in the app's settings, «Permitir ajustes restringidos» before turning on the usage data for sleep.
           files: healthy_tracker_*.apk
 
